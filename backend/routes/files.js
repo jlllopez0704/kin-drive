@@ -11,15 +11,75 @@ if (!fs.existsSync(storageDir)) {
     fs.mkdirSync(storageDir, { recursive: true });
 }
 
+function resolveStorageDirectory(relativePath = '') {
+    if (typeof relativePath !== 'string') {
+        return null;
+    }
+
+    const segments = relativePath ? relativePath.split('/') : [];
+    if (segments.some((segment) =>
+        !segment || segment === '.' || segment === '..' || segment.includes('\\') || segment.includes('\0')
+    )) {
+        return null;
+    }
+
+    const resolvedPath = path.resolve(storageDir, ...segments);
+    if (resolvedPath !== storageDir && !resolvedPath.startsWith(`${storageDir}${path.sep}`)) {
+        return null;
+    }
+    if (!fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isDirectory()) {
+        return null;
+    }
+
+    const realStorageDir = fs.realpathSync(storageDir);
+    const realPath = fs.realpathSync(resolvedPath);
+    if (realPath !== realStorageDir && !realPath.startsWith(`${realStorageDir}${path.sep}`)) {
+        return null;
+    }
+    return resolvedPath;
+}
+
+function resolveStorageFile(relativePath) {
+    if (typeof relativePath !== 'string' || !relativePath) {
+        return null;
+    }
+
+    const segments = relativePath.split('/');
+    if (segments.some((segment) =>
+        !segment || segment === '.' || segment === '..' || segment.includes('\\') || segment.includes('\0')
+    )) {
+        return null;
+    }
+
+    const resolvedPath = path.resolve(storageDir, ...segments);
+    if (!resolvedPath.startsWith(`${storageDir}${path.sep}`) || !fs.existsSync(resolvedPath)) {
+        return null;
+    }
+
+    const realStorageDir = fs.realpathSync(storageDir);
+    const realPath = fs.realpathSync(resolvedPath);
+    if (!realPath.startsWith(`${realStorageDir}${path.sep}`) || !fs.statSync(realPath).isFile()) {
+        return null;
+    }
+    return resolvedPath;
+}
+
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
-        cb(null, storageDir);
+        const destination = resolveStorageDirectory(req.body.folder || '');
+        if (!destination) {
+            const error = new Error('The selected folder does not exist.');
+            error.statusCode = 400;
+            return cb(error);
+        }
+        cb(null, destination);
     },
     filename: (req, file, cb) => {
         const safeName = path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_');
         const ext = path.extname(safeName);
         const base = path.basename(safeName, ext);
-        const finalName = fs.existsSync(path.join(storageDir, safeName))
+        const destination = resolveStorageDirectory(req.body.folder || '');
+        const finalName = fs.existsSync(path.join(destination, safeName))
             ? `${base}-${Date.now()}${ext}`
             : safeName;
         cb(null, finalName);
@@ -42,11 +102,51 @@ function getSafeFilePath(filename) {
     return { safeName, resolvedPath };
 }
 
-// GET /api/files - List files in storage
+// GET /api/files/browse?folder= - List files and folders at a storage path
+router.get('/browse', (req, res) => {
+    const currentFolder = req.query.folder || '';
+    const directory = resolveStorageDirectory(currentFolder);
+    if (!directory) {
+        return res.status(404).json({ message: 'Folder not found.' });
+    }
+
+    try {
+        const entries = fs.readdirSync(directory, { withFileTypes: true });
+        const files = entries
+            .filter((entry) => entry.isFile())
+            .map((entry) => {
+                const filePath = path.join(directory, entry.name);
+                const stats = fs.statSync(filePath);
+                const relativePath = currentFolder ? `${currentFolder}/${entry.name}` : entry.name;
+                return {
+                    name: entry.name,
+                    path: relativePath,
+                    size: stats.size,
+                    created_at: stats.birthtime,
+                    updated_at: stats.mtime,
+                    url: `/api/files/item?path=${encodeURIComponent(relativePath)}`
+                };
+            })
+            .sort((a, b) => b.updated_at - a.updated_at);
+
+        const folders = entries
+            .filter((entry) => entry.isDirectory())
+            .map((entry) => ({
+                name: entry.name,
+                path: currentFolder ? `${currentFolder}/${entry.name}` : entry.name
+            }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+
+        res.json({ files, folders });
+    } catch (err) {
+        res.status(500).json({ message: `Failed to read storage directory: ${err.message}` });
+    }
+});
+
+// GET /api/files - Keep the original root-level file listing for existing clients
 router.get('/', (req, res) => {
     try {
-        const entries = fs.readdirSync(storageDir, { withFileTypes: true });
-        const files = entries
+        const files = fs.readdirSync(storageDir, { withFileTypes: true })
             .filter((entry) => entry.isFile())
             .map((entry) => {
                 const filePath = path.join(storageDir, entry.name);
@@ -60,10 +160,47 @@ router.get('/', (req, res) => {
                 };
             })
             .sort((a, b) => b.updated_at - a.updated_at);
-
         res.json(files);
     } catch (err) {
         res.status(500).json({ message: `Failed to read storage directory: ${err.message}` });
+    }
+});
+
+// POST /api/files/folders - Create a folder inside the selected storage folder
+router.post('/folders', (req, res) => {
+    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    const parent = typeof req.body.parent === 'string' ? req.body.parent : '';
+    const parentDirectory = resolveStorageDirectory(parent);
+
+    if (
+        !name ||
+        name === '.' ||
+        name === '..' ||
+        name.includes('/') ||
+        name.includes('\\') ||
+        name.includes('\0')
+    ) {
+        return res.status(400).json({ message: 'Enter a valid folder name.' });
+    }
+    if (!parentDirectory) {
+        return res.status(404).json({ message: 'Parent folder not found.' });
+    }
+
+    const folderPath = path.join(parentDirectory, name);
+    try {
+        fs.mkdirSync(folderPath);
+        res.status(201).json({
+            message: 'Folder created successfully.',
+            folder: {
+                name,
+                path: parent ? `${parent}/${name}` : name
+            }
+        });
+    } catch (err) {
+        if (err.code === 'EEXIST') {
+            return res.status(409).json({ message: 'A folder with that name already exists.' });
+        }
+        res.status(500).json({ message: `Failed to create folder: ${err.message}` });
     }
 });
 
@@ -79,7 +216,7 @@ router.post('/', (req, res) => {
         if (err instanceof multer.MulterError) {
             return res.status(400).json({ message: `Upload error: ${err.message}` });
         } else if (err) {
-            return res.status(500).json({ message: `Upload error: ${err.message}` });
+            return res.status(err.statusCode || 500).json({ message: `Upload error: ${err.message}` });
         }
 
         if (!req.file) {
@@ -90,13 +227,45 @@ router.post('/', (req, res) => {
             message: 'File uploaded successfully.',
             file: {
                 name: req.file.filename,
+                path: req.body.folder ? `${req.body.folder}/${req.file.filename}` : req.file.filename,
                 original_name: req.file.originalname,
                 size: req.file.size,
                 mimetype: req.file.mimetype,
-                url: `/api/files/${encodeURIComponent(req.file.filename)}`
+                url: `/api/files/item?path=${encodeURIComponent(
+                    req.body.folder ? `${req.body.folder}/${req.file.filename}` : req.file.filename
+                )}`
             }
         });
     });
+});
+
+// GET /api/files/item?path= - Download or view a file in any folder
+router.get('/item', (req, res) => {
+    const filePath = resolveStorageFile(req.query.path);
+    if (!filePath) {
+        return res.status(404).json({ message: 'File not found.' });
+    }
+
+    const filename = path.basename(filePath);
+    if (req.query.download === 'true') {
+        return res.download(filePath, filename);
+    }
+    res.sendFile(filePath);
+});
+
+// DELETE /api/files/item?path= - Delete a file in any folder
+router.delete('/item', (req, res) => {
+    const filePath = resolveStorageFile(req.query.path);
+    if (!filePath) {
+        return res.status(404).json({ message: 'File not found.' });
+    }
+
+    try {
+        fs.unlinkSync(filePath);
+        res.json({ message: 'File deleted successfully.', path: req.query.path });
+    } catch (err) {
+        res.status(500).json({ message: `Failed to delete file: ${err.message}` });
+    }
 });
 
 // GET /api/files/:filename - Download or view file from storage

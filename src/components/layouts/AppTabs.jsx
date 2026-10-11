@@ -1,0 +1,37 @@
+import React from 'react'
+
+export function AppTabs({
+  tabs = [],
+  activeTab,
+  onTabChange,
+}) {
+  return (
+    <nav className="app-tabs-nav" aria-label="Sections">
+      <div className="app-tabs-container">
+        {tabs.map((tab) => {
+          const isActive = activeTab === tab.id
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              className={`app-tab-button ${isActive ? 'active' : ''}`}
+              onClick={() => onTabChange(tab.id)}
+              aria-selected={isActive}
+              role="tab"
+            >
+              {tab.icon && <span className="tab-icon">{tab.icon}</span>}
+              <span className="tab-label">{tab.label}</span>
+              {typeof tab.count === 'number' && (
+                <span className={`tab-count-badge ${isActive ? 'active' : ''}`}>
+                  {tab.count}
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+    </nav>
+  )
+}
+
+export default AppTabs

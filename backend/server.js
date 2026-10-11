@@ -28,15 +28,35 @@ app.get('/api', (req, res) => {
     });
 });
 
-// Family members API
+const basicAuth = require('./middleware/auth');
+
+// Auth API (login is public, /me is protected)
+const authRouter = require('./routes/auth');
+app.use('/api/auth', (req, res, next) => {
+    if (req.path === '/login') {
+        return next();
+    }
+    return basicAuth(req, res, next);
+}, authRouter);
+
+// Users API (protected, admin actions enforced inside router)
+app.use(
+    '/api/users',
+    basicAuth,
+    require('./routes/users')
+);
+
+// Family members API (protected)
 app.use(
     '/api/family-members',
+    basicAuth,
     require('./routes/familyMembers')
 );
 
-// File storage API
+// File storage API (protected)
 app.use(
     '/api/files',
+    basicAuth,
     require('./routes/files')
 );
 

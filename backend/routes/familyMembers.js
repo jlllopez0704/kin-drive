@@ -1,64 +1,108 @@
 
 const express = require('express');
 const db = require('../database/database');
+const { hashPassword } = require('../utils/auth');
 
 const router = express.Router();
 
 // GET /api/family-members
 router.get('/', (req, res) => {
     const members = db.prepare(`
-        SELECT * FROM family_members
-        ORDER BY id DESC
+        SELECT 
+            fm.*,
+            u.username as user_username,
+            u.name as user_name,
+            u.role as user_role
+        FROM family_members fm
+        LEFT JOIN users u ON fm.user_id = u.id
+        ORDER BY fm.id DESC
     `).all();
 
     res.json(members);
 });
 
 // POST /api/family-members
+// Atomically creates a linked user account and family member record.
 router.post('/', (req, res) => {
     const {
         first_name,
         last_name,
         relationship,
         birth_date,
-        contact_number
+        contact_number,
+        username,
+        password,
+        role,
     } = req.body;
 
-    if (
-        typeof first_name !== 'string' ||
-        !first_name.trim() ||
-        typeof last_name !== 'string' ||
-        !last_name.trim()
-    ) {
-        return res.status(400).json({
-            message: 'First name and last name are required.'
-        });
+    // Validate member fields
+    if (typeof first_name !== 'string' || !first_name.trim() ||
+        typeof last_name !== 'string' || !last_name.trim()) {
+        return res.status(400).json({ message: 'First name and last name are required.' });
     }
 
-    const insertMember = db.prepare(`
-        INSERT INTO family_members (
-            first_name,
-            last_name,
-            relationship,
-            birth_date,
-            contact_number
-        )
-        VALUES (?, ?, ?, ?, ?)
-    `);
+    // Validate user account fields
+    if (!username || typeof username !== 'string' || !username.trim()) {
+        return res.status(400).json({ message: 'Username is required.' });
+    }
+    if (!password || typeof password !== 'string' || password.length < 4) {
+        return res.status(400).json({ message: 'Password must be at least 4 characters.' });
+    }
 
-    const result = insertMember.run(
-        first_name.trim(),
-        last_name.trim(),
-        relationship || null,
-        birth_date || null,
-        contact_number || null
-    );
+    const cleanUsername = username.trim().toLowerCase();
+    const existing = db.prepare('SELECT id FROM users WHERE LOWER(username) = ?').get(cleanUsername);
+    if (existing) {
+        return res.status(400).json({ message: `Username "${cleanUsername}" is already taken.` });
+    }
 
-    const member = db.prepare(`
-        SELECT * FROM family_members WHERE id = ?
-    `).get(result.lastInsertRowid);
+    // Map role: 'administrator' → 'administrator', anything else → 'standard'
+    const normalizedRole = role === 'administrator' ? 'administrator' : 'standard';
+    const displayName = `${first_name.trim()} ${last_name.trim()}`;
+    const passwordHash = hashPassword(password);
 
-    res.status(201).json(member);
+    try {
+        const createMemberWithUser = db.transaction(() => {
+            const userResult = db.prepare(`
+                INSERT INTO users (username, password_hash, name, role)
+                VALUES (?, ?, ?, ?)
+            `).run(cleanUsername, passwordHash, displayName, normalizedRole);
+
+            const newUserId = userResult.lastInsertRowid;
+
+            const memberResult = db.prepare(`
+                INSERT INTO family_members (
+                    first_name, last_name, relationship, birth_date, contact_number, user_id
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+            `).run(
+                first_name.trim(),
+                last_name.trim(),
+                relationship || null,
+                birth_date || null,
+                contact_number || null,
+                newUserId
+            );
+
+            return memberResult.lastInsertRowid;
+        });
+
+        const newMemberId = createMemberWithUser();
+
+        const member = db.prepare(`
+            SELECT 
+                fm.*,
+                u.username as user_username,
+                u.name as user_name,
+                u.role as user_role
+            FROM family_members fm
+            LEFT JOIN users u ON fm.user_id = u.id
+            WHERE fm.id = ?
+        `).get(newMemberId);
+
+        res.status(201).json(member);
+    } catch (err) {
+        res.status(500).json({ message: `Failed to create family member: ${err.message}` });
+    }
 });
 
 // GET /api/family-members/:id
@@ -66,45 +110,64 @@ router.get('/:id', (req, res) => {
     const id = Number(req.params.id);
 
     if (!Number.isSafeInteger(id) || id < 1) {
-        return res.status(400).json({
-            message: 'Invalid family member ID.'
-        });
+        return res.status(400).json({ message: 'Invalid family member ID.' });
     }
 
     const member = db.prepare(`
-        SELECT * FROM family_members WHERE id = ?
+        SELECT 
+            fm.*,
+            u.username as user_username,
+            u.name as user_name,
+            u.role as user_role
+        FROM family_members fm
+        LEFT JOIN users u ON fm.user_id = u.id
+        WHERE fm.id = ?
     `).get(id);
 
     if (!member) {
-        return res.status(404).json({
-            message: 'Family member not found.'
-        });
+        return res.status(404).json({ message: 'Family member not found.' });
     }
 
     res.json(member);
 });
 
 // DELETE /api/family-members/:id
+// Also deletes the linked user account if one exists.
 router.delete('/:id', (req, res) => {
     const id = Number(req.params.id);
 
     if (!Number.isSafeInteger(id) || id < 1) {
-        return res.status(400).json({
-            message: 'Invalid family member ID.'
-        });
+        return res.status(400).json({ message: 'Invalid family member ID.' });
     }
 
-    const result = db.prepare(`
-        DELETE FROM family_members WHERE id = ?
-    `).run(id);
-
-    if (result.changes === 0) {
-        return res.status(404).json({
-            message: 'Family member not found.'
-        });
+    const member = db.prepare('SELECT * FROM family_members WHERE id = ?').get(id);
+    if (!member) {
+        return res.status(404).json({ message: 'Family member not found.' });
     }
 
-    res.status(204).send();
+    try {
+        db.transaction(() => {
+            db.prepare('DELETE FROM family_members WHERE id = ?').run(id);
+            // Also remove the linked user account (if any) unless it's the only admin
+            if (member.user_id) {
+                const linkedUser = db.prepare('SELECT role FROM users WHERE id = ?').get(member.user_id);
+                if (linkedUser && linkedUser.role !== 'administrator') {
+                    db.prepare('DELETE FROM users WHERE id = ?').run(member.user_id);
+                } else if (linkedUser && linkedUser.role === 'administrator') {
+                    // Count admins: only delete if more than 1 administrator remains
+                    const adminCount = db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'administrator'").get().c;
+                    if (adminCount > 1) {
+                        db.prepare('DELETE FROM users WHERE id = ?').run(member.user_id);
+                    }
+                    // else keep the last administrator account
+                }
+            }
+        })();
+
+        res.status(204).send();
+    } catch (err) {
+        res.status(500).json({ message: `Failed to delete family member: ${err.message}` });
+    }
 });
 
 module.exports = router;

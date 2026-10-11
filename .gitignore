@@ -29,5 +29,8 @@ database/*.db-shm
 database/*.db-wal
 .env
 
-# Ignore storage contents
-/backend/storage/*
+# Ignore everything inside backend/storage
+/backend/storage/**
+
+# Keep the placeholder file
+!/backend/storage/.gitkeep

@@ -40,10 +40,10 @@ function formatSpeed(bytesPerSecond) {
 }
 
 function App() {
-  const [token, setToken] = useState(() => localStorage.getItem('homenest_token') || '')
+  const [token, setToken] = useState(() => localStorage.getItem('famden_token') || localStorage.getItem('homenest_token') || '')
   const [currentUser, setCurrentUser] = useState(() => {
     try {
-      const saved = localStorage.getItem('homenest_user')
+      const saved = localStorage.getItem('famden_user') || localStorage.getItem('homenest_user')
       return saved ? JSON.parse(saved) : null
     } catch {
       return null
@@ -65,7 +65,10 @@ function App() {
   const [userForm, setUserForm] = useState(emptyUserForm)
   const [creatingUser, setCreatingUser] = useState(false)
   const [userSuccessMessage, setUserSuccessMessage] = useState('')
-  const [showUserPanel, setShowUserPanel] = useState(false)
+  const [accountMember, setAccountMember] = useState(null)
+  const [accountEditable, setAccountEditable] = useState(false)
+  const [accountSaving, setAccountSaving] = useState(false)
+  // const [showUserPanel, setShowUserPanel] = useState(false)
 
   const [files, setFiles] = useState([])
   const [folders, setFolders] = useState([])
@@ -76,11 +79,17 @@ function App() {
   const [uploadProgress, setUploadProgress] = useState(null)
   const [showFolderForm, setShowFolderForm] = useState(false)
   const [folderName, setFolderName] = useState('')
+  const [folderMenu, setFolderMenu] = useState(null)
+  const [renameFolder, setRenameFolder] = useState(null)
+  const [renameName, setRenameName] = useState('')
+  const [renaming, setRenaming] = useState(false)
   const fileInputRef = useRef(null)
 
   const [activeTab, setActiveTab] = useState('all')
 
   function handleLogout() {
+    localStorage.removeItem('famden_token')
+    localStorage.removeItem('famden_user')
     localStorage.removeItem('homenest_token')
     localStorage.removeItem('homenest_user')
     setToken('')
@@ -110,8 +119,8 @@ function App() {
 
       setToken(data.token)
       setCurrentUser(data.user)
-      localStorage.setItem('homenest_token', data.token)
-      localStorage.setItem('homenest_user', JSON.stringify(data.user))
+      localStorage.setItem('famden_token', data.token)
+      localStorage.setItem('famden_user', JSON.stringify(data.user))
       setLoginForm({ username: '', password: '' })
     } catch (err) {
       setLoginError(err.message)
@@ -179,6 +188,52 @@ function App() {
       await loadFiles(currentFolder)
     } catch (err) {
       setError(err.message || 'Failed to create folder.')
+    }
+  }
+
+  async function handleRenameFolder(folder) {
+    setFolderMenu(null)
+    setRenameFolder(folder)
+    setRenameName(folder.name)
+  }
+
+  async function submitRenameFolder(event) {
+    event.preventDefault()
+    const name = renameName.trim()
+    if (!renameFolder || !name || name === renameFolder.name) return
+    setRenaming(true)
+    try {
+      const response = await fetch('/api/files/folders', {
+        method: 'PATCH',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folder: renameFolder.path, name }),
+      })
+      const data = await response.json()
+      if (response.status === 401) return handleLogout()
+      if (!response.ok) throw new Error(data.message || 'Failed to rename folder.')
+      setRenameFolder(null)
+      await loadFiles(currentFolder)
+    } catch (err) {
+      setError(err.message || 'Failed to rename folder.')
+    } finally {
+      setRenaming(false)
+    }
+  }
+
+  async function handleFolderDelete(folder) {
+    if (!window.confirm(`Delete folder "${folder.name}" and all of its contents?`)) return
+    try {
+      const response = await fetch(`/api/files/folders?path=${encodeURIComponent(folder.path)}`, {
+        method: 'DELETE',
+        headers: authHeaders,
+      })
+      const data = await response.json()
+      if (response.status === 401) return handleLogout()
+      if (!response.ok) throw new Error(data.message || 'Failed to delete folder.')
+      setFolderMenu(null)
+      await loadFiles(currentFolder)
+    } catch (err) {
+      setError(err.message || 'Failed to delete folder.')
     }
   }
 
@@ -387,7 +442,7 @@ function App() {
 
       setMembers(await response.json())
     } catch (err) {
-      setError(err.message || 'Cannot connect to HomeNest API.')
+      setError(err.message || 'Cannot connect to FamDen API.')
     } finally {
       setLoading(false)
     }
@@ -395,7 +450,7 @@ function App() {
 
   useEffect(() => {
     if (token) {
-      loadMembers()
+      if (currentUser?.role === 'administrator') loadMembers()
       loadFiles()
       loadUsers()
     } else {
@@ -403,7 +458,7 @@ function App() {
       setFilesLoading(false)
       setUsers([])
     }
-  }, [token])
+  }, [token, currentUser?.role])
 
   function handleChange(event) {
     const { name, value } = event.target
@@ -490,12 +545,53 @@ function App() {
     }
   }
 
+  function openAccount(member) {
+    setAccountMember({
+      ...member,
+      account_username: member.user_username || '',
+      account_name: member.user_name || '',
+      account_role: member.user_role || 'standard',
+    })
+    setAccountEditable(false)
+  }
+
+  async function saveAccount() {
+    setAccountSaving(true)
+    setError('')
+    try {
+      const response = await fetch(`/api/family-members/${accountMember.id}/account`, {
+        method: 'PUT',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: accountMember.account_username,
+          name: accountMember.account_name,
+          role: accountMember.account_role,
+        }),
+      })
+      const data = await response.json()
+      if (response.status === 401) {
+        handleLogout()
+        return
+      }
+      if (!response.ok) throw new Error(data.message || 'Failed to update account.')
+      setMembers((previous) => previous.map((member) => member.id === accountMember.id
+        ? { ...member, user_username: data.username, user_name: data.name, user_role: data.role }
+        : member))
+      setAccountMember(null)
+      setUserSuccessMessage('Account updated successfully.')
+    } catch (err) {
+      setError(err.message || 'Failed to update account.')
+    } finally {
+      setAccountSaving(false)
+    }
+  }
+
   if (!token) {
     return (
       <main className="app login-container">
         <div className="login-card">
           <p className="eyebrow">WELCOME TO</p>
-          <h1>HomeNest</h1>
+          <h1>FamDen</h1>
           <p className="subtitle">Sign in to access your family space & storage</p>
 
           {loginError && <div className="error-message">{loginError}</div>}
@@ -528,18 +624,16 @@ function App() {
               {loginLoading ? 'Signing in...' : 'Sign In'}
             </button>
           </form>
-
-          <p className="login-hint">
-            Default credentials: <strong>admin</strong> / <strong>admin123</strong>
-          </p>
         </div>
       </main>
     )
   }
 
   const tabs = [
-    { id: 'members', label: 'Family Members', icon: '👨‍👩‍👧‍👦', count: members.length },
-    { id: 'add-member', label: 'Add Member', icon: '➕' },
+    ...(currentUser?.role === 'administrator' ? [
+      { id: 'members', label: 'Family Members', icon: '👨‍👩‍👧‍👦', count: members.length },
+      { id: 'add-member', label: 'Add Member', icon: '➕' },
+    ] : []),
     { id: 'storage', label: 'Storage', icon: '📁', count: files.length },
   ]
 
@@ -550,8 +644,8 @@ function App() {
       filesCount={files.length}
       usersCount={users.length}
       onLogout={handleLogout}
-      showUserPanel={showUserPanel}
-      onToggleUserPanel={() => setShowUserPanel((prev) => !prev)}
+      // showUserPanel={showUserPanel}
+      // onToggleUserPanel={() => setShowUserPanel((prev) => !prev)}
       tabs={tabs}
       activeTab={activeTab}
       onTabChange={setActiveTab}
@@ -560,7 +654,7 @@ function App() {
       {userSuccessMessage && <div className="success-message">{userSuccessMessage}</div>}
 
       {/* Admin User Management Section */}
-      {currentUser?.role === 'administrator' && showUserPanel && (
+      {/* {currentUser?.role === 'administrator' && showUserPanel && (
         <section className="panel user-management-panel">
           <div className="section-heading">
             <h2>User Management (Admin)</h2>
@@ -673,9 +767,9 @@ function App() {
             )}
           </div>
         </section>
-      )}
+      )} */}
 
-      {(activeTab === 'all' || activeTab === 'add-member') && (
+      {currentUser?.role === 'administrator' && (activeTab === 'all' || activeTab === 'add-member') && (
         <section className="panel add-member-panel">
           <div className="section-heading">
             <h2>Add a Family Member</h2>
@@ -814,7 +908,7 @@ function App() {
         </section>
       )}
 
-      {(activeTab === 'all' || activeTab === 'members') && (
+      {currentUser?.role === 'administrator' && (activeTab === 'all' || activeTab === 'members') && (
         <section className="panel">
           <div className="section-heading">
             <h2>Family members</h2>
@@ -876,6 +970,14 @@ function App() {
                       <td>
                         <button
                           type="button"
+                          className="secondary-button mx-2"
+                          onClick={() => openAccount(member)}
+                          disabled={!member.user_username}
+                        >
+                          View Account
+                        </button>
+                        <button
+                          type="button"
                           className="delete-button"
                           onClick={() => handleDelete(member.id)}
                         >
@@ -889,6 +991,30 @@ function App() {
             </div>
           )}
         </section>
+      )}
+
+      {accountMember && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setAccountMember(null)}>
+          <section className="account-modal" role="dialog" aria-modal="true" aria-labelledby="account-modal-title">
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">ACCOUNT INFORMATION</p>
+                <h2 id="account-modal-title">{accountMember.first_name} {accountMember.last_name}</h2>
+              </div>
+              <button type="button" className="modal-close-button" onClick={() => setAccountMember(null)} aria-label="Close">×</button>
+            </div>
+            <label className="edit-switch">
+              <input type="checkbox" checked={accountEditable} onChange={(event) => setAccountEditable(event.target.checked)} />
+              <span>{accountEditable ? 'Editable' : 'Read only'}</span>
+            </label>
+            <div className="form-grid account-form-grid">
+              <label>Username<input value={accountMember.account_username} disabled={!accountEditable} onChange={(event) => setAccountMember((previous) => ({ ...previous, account_username: event.target.value }))} /></label>
+              <label>Display name<input value={accountMember.account_name} disabled={!accountEditable} onChange={(event) => setAccountMember((previous) => ({ ...previous, account_name: event.target.value }))} /></label>
+              <label>Role<select value={accountMember.account_role} disabled={!accountEditable} onChange={(event) => setAccountMember((previous) => ({ ...previous, account_role: event.target.value }))}><option value="standard">Standard</option><option value="administrator">Administrator</option></select></label>
+            </div>
+            {accountEditable && <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setAccountEditable(false)}>Cancel</button><button type="button" className="primary-button" onClick={saveAccount} disabled={accountSaving}>{accountSaving ? 'Saving...' : 'Save changes'}</button></div>}
+          </section>
+        </div>
       )}
 
       {(activeTab === 'all' || activeTab === 'storage') && (
@@ -955,18 +1081,20 @@ function App() {
 
           {showFolderForm && (
             <form onSubmit={handleCreateFolder} className="create-folder-form">
-              <label htmlFor="new-folder-name">New folder name</label>
-              <input
-                id="new-folder-name"
-                type="text"
-                value={folderName}
-                onChange={(event) => setFolderName(event.target.value)}
-                autoFocus
-                required
-              />
-              <button type="submit" disabled={!folderName.trim()}>
-                Create Folder
-              </button>
+              <p className="create-folder-label" >New folder name</p>
+              <div className='create-folder-field'>
+                <input
+                  id="new-folder-name"
+                  type="text"
+                  value={folderName}
+                  onChange={(event) => setFolderName(event.target.value)}
+                  autoFocus
+                  required
+                />
+                <button type="submit" disabled={!folderName.trim()}>
+                  Create Folder
+                </button>
+              </div>
             </form>
           )}
 
@@ -981,7 +1109,7 @@ function App() {
                 onChange={(e) => setSelectedFile(e.target.files[0] || null)}
               />
               <button type="submit" disabled={!selectedFile || uploading}>
-                {uploading ? 'Uploading...' : 'Upload File'}
+                {uploading ? 'Uploading...' : 'Upload file'}
               </button>
             </div>
 
@@ -1019,6 +1147,10 @@ function App() {
                       type="button"
                       className="folder-card"
                       key={folder.path}
+                      onContextMenu={(event) => {
+                        event.preventDefault()
+                        setFolderMenu({ x: event.clientX, y: event.clientY, folder })
+                      }}
                       onClick={() => {
                         setCurrentFolder(folder.path)
                         setFilesLoading(true)
@@ -1029,6 +1161,40 @@ function App() {
                       <span className="folder-name">{folder.name}</span>
                     </button>
                   ))}
+                </div>
+              )}
+
+              {folderMenu && (
+                <div
+                  className="folder-context-menu"
+                  style={{ left: folderMenu.x, top: folderMenu.y }}
+                  onMouseLeave={() => setFolderMenu(null)}
+                >
+                  <button type="button" onClick={() => handleRenameFolder(folderMenu.folder)}>Rename</button>
+                  <button type="button" className="context-delete" onClick={() => handleFolderDelete(folderMenu.folder)}>Delete</button>
+                </div>
+              )}
+
+              {renameFolder && (
+                <div className="modal-backdrop" role="presentation">
+                  <section className="account-modal rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-folder-title">
+                    <div className="section-heading">
+                      <div>
+                        <p className="eyebrow">FOLDER ACTION</p>
+                        <h2 id="rename-folder-title">Rename folder</h2>
+                      </div>
+                      <button type="button" className="modal-close-button" onClick={() => setRenameFolder(null)} aria-label="Close">×</button>
+                    </div>
+                    <form onSubmit={submitRenameFolder}>
+                      <label htmlFor="rename-folder-name">Folder name
+                        <input id="rename-folder-name" value={renameName} onChange={(event) => setRenameName(event.target.value)} autoFocus required />
+                      </label>
+                      <div className="modal-actions">
+                        <button type="button" className="secondary-button" onClick={() => setRenameFolder(null)}>Cancel</button>
+                        <button type="submit" className="primary-button" disabled={renaming || !renameName.trim() || renameName.trim() === renameFolder.name}>{renaming ? 'Renaming...' : 'Rename folder'}</button>
+                      </div>
+                    </form>
+                  </section>
                 </div>
               )}
 

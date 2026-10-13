@@ -2,11 +2,12 @@
 const express = require('express');
 const db = require('../database/database');
 const { hashPassword } = require('../utils/auth');
+const { requireAdmin } = require('../middleware/auth');
 
 const router = express.Router();
 
 // GET /api/family-members
-router.get('/', (req, res) => {
+router.get('/', requireAdmin, (req, res) => {
     const members = db.prepare(`
         SELECT 
             fm.*,
@@ -23,7 +24,7 @@ router.get('/', (req, res) => {
 
 // POST /api/family-members
 // Atomically creates a linked user account and family member record.
-router.post('/', (req, res) => {
+router.post('/', requireAdmin, (req, res) => {
     const {
         first_name,
         last_name,
@@ -106,7 +107,7 @@ router.post('/', (req, res) => {
 });
 
 // GET /api/family-members/:id
-router.get('/:id', (req, res) => {
+router.get('/:id', requireAdmin, (req, res) => {
     const id = Number(req.params.id);
 
     if (!Number.isSafeInteger(id) || id < 1) {
@@ -131,9 +132,46 @@ router.get('/:id', (req, res) => {
     res.json(member);
 });
 
+// PUT /api/family-members/:id/account
+router.put('/:id/account', requireAdmin, (req, res) => {
+    const id = Number(req.params.id);
+    const { username, name, role } = req.body;
+
+    if (!Number.isSafeInteger(id) || id < 1) {
+        return res.status(400).json({ message: 'Invalid family member ID.' });
+    }
+    if (!username || typeof username !== 'string' || !username.trim()) {
+        return res.status(400).json({ message: 'Username is required.' });
+    }
+
+    const member = db.prepare('SELECT user_id FROM family_members WHERE id = ?').get(id);
+    if (!member || !member.user_id) {
+        return res.status(404).json({ message: 'Linked user account not found.' });
+    }
+
+    const cleanUsername = username.trim().toLowerCase();
+    const duplicate = db.prepare('SELECT id FROM users WHERE LOWER(username) = ? AND id != ?').get(cleanUsername, member.user_id);
+    if (duplicate) {
+        return res.status(400).json({ message: `Username "${cleanUsername}" is already taken.` });
+    }
+
+    try {
+        db.prepare(`
+            UPDATE users
+            SET username = ?, name = ?, role = ?
+            WHERE id = ?
+        `).run(cleanUsername, (name || '').trim() || cleanUsername, role === 'administrator' ? 'administrator' : 'standard', member.user_id);
+
+        const updated = db.prepare('SELECT id, username, name, role, created_at FROM users WHERE id = ?').get(member.user_id);
+        res.json(updated);
+    } catch (err) {
+        res.status(500).json({ message: `Failed to update account: ${err.message}` });
+    }
+});
+
 // DELETE /api/family-members/:id
 // Also deletes the linked user account if one exists.
-router.delete('/:id', (req, res) => {
+router.delete('/:id', requireAdmin, (req, res) => {
     const id = Number(req.params.id);
 
     if (!Number.isSafeInteger(id) || id < 1) {

@@ -1,6 +1,5 @@
 import React from 'react'
 import AppHeader from './AppHeader'
-import AppTabs from './AppTabs'
 
 export function AppLayout({
   currentUser,
@@ -8,7 +7,7 @@ export function AppLayout({
   filesCount = 0,
   usersCount = 0,
   onLogout,
-  showUserPanel,
+  // showUserPanel,
   onToggleUserPanel,
   tabs,
   activeTab,
@@ -25,16 +24,12 @@ export function AppLayout({
             filesCount={filesCount}
             usersCount={usersCount}
             onLogout={onLogout}
-            showUserPanel={showUserPanel}
+            // showUserPanel={showUserPanel}
             onToggleUserPanel={onToggleUserPanel}
+            tabs={tabs}
+            activeTab={activeTab}
+            onTabChange={onTabChange}
           />
-          {tabs && tabs.length > 0 && (
-            <AppTabs
-              tabs={tabs}
-              activeTab={activeTab}
-              onTabChange={onTabChange}
-            />
-          )}
         </div>
       </div>
 
@@ -48,7 +43,7 @@ export function AppLayout({
         <div className="footer-content">
           <div className="footer-brand">
             <span>🏡</span>
-            <strong>HomeNest</strong>
+            <strong>FamDen</strong>
             <span className="footer-divider">•</span>
             <span>Your family, organized & protected</span>
           </div>

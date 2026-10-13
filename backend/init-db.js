@@ -9,7 +9,7 @@ try {
 
     db.exec(schema);
 
-    console.log('HomeNest database initialized successfully.');
+    console.log('FamDen database initialized successfully.');
 } catch (error) {
     console.error('Database initialization failed:', error.message);
     process.exitCode = 1;

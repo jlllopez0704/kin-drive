@@ -1,8 +1,8 @@
 {
-  "name": "homenest-backend",
+  "name": "famden-backend",
   "version": "1.0.0",
   "private": true,
-  "description": "HomeNest backend API",
+  "description": "FamDen backend API",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

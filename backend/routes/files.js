@@ -204,6 +204,41 @@ router.post('/folders', (req, res) => {
     }
 });
 
+// PATCH /api/files/folders - Rename a folder
+router.patch('/folders', (req, res) => {
+    const folder = typeof req.body.folder === 'string' ? req.body.folder : '';
+    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    const sourceDirectory = resolveStorageDirectory(folder);
+    const parent = folder.split('/').slice(0, -1).join('/');
+    const parentDirectory = resolveStorageDirectory(parent);
+
+    if (!sourceDirectory || !parentDirectory || !name || name === '.' || name === '..' || name.includes('/') || name.includes('\\') || name.includes('\0')) {
+        return res.status(400).json({ message: 'Enter a valid folder name.' });
+    }
+
+    try {
+        fs.renameSync(sourceDirectory, path.join(parentDirectory, name));
+        res.json({ message: 'Folder renamed successfully.', folder: { name, path: parent ? `${parent}/${name}` : name } });
+    } catch (err) {
+        if (err.code === 'EEXIST') return res.status(409).json({ message: 'A folder with that name already exists.' });
+        res.status(500).json({ message: `Failed to rename folder: ${err.message}` });
+    }
+});
+
+// DELETE /api/files/folders?path= - Delete a folder and its contents
+router.delete('/folders', (req, res) => {
+    const folder = typeof req.query.path === 'string' ? req.query.path : '';
+    const directory = resolveStorageDirectory(folder);
+    if (!directory || !folder) return res.status(400).json({ message: 'Invalid folder path.' });
+
+    try {
+        fs.rmSync(directory, { recursive: true, force: false });
+        res.json({ message: 'Folder deleted successfully.', path: folder });
+    } catch (err) {
+        res.status(500).json({ message: `Failed to delete folder: ${err.message}` });
+    }
+});
+
 // POST /api/files - Upload file to storage
 router.post('/', (req, res) => {
     // Disable request timeout for this upload

@@ -1,4 +1,5 @@
 import React from 'react'
+import AppTabs from './AppTabs'
 
 export function AppHeader({
   currentUser,
@@ -6,8 +7,11 @@ export function AppHeader({
   filesCount = 0,
   usersCount = 0,
   onLogout,
-  showUserPanel,
+  // showUserPanel,
   onToggleUserPanel,
+  tabs,
+  activeTab,
+  onTabChange,
 }) {
   const isHead = currentUser?.role === 'administrator'
 
@@ -27,11 +31,19 @@ export function AppHeader({
                 <span className="role-chip member-chip">👤 Family Member</span>
               )}
             </div>
-            <h1 className="brand-title">HomeNest</h1>
+            <h1 className="brand-title">FamDen</h1>
             <p className="brand-tagline">Your family hub & secure shared vault</p>
           </div>
         </div>
       </div>
+
+      {tabs && tabs.length > 0 && (
+        <AppTabs
+          tabs={tabs}
+          activeTab={activeTab}
+          onTabChange={onTabChange}
+        />
+      )}
 
       <div className="app-header-right">
         <div className="header-stats-pill">
@@ -52,7 +64,7 @@ export function AppHeader({
           </div>
         </div>
 
-        {isHead && (
+        {/* {isHead && (
           <button
             type="button"
             className={`admin-panel-toggle-btn ${showUserPanel ? 'active' : ''}`}
@@ -63,7 +75,7 @@ export function AppHeader({
             <span className="btn-label">{showUserPanel ? 'Close Users' : 'Manage Users'}</span>
             {usersCount > 0 && <span className="counter-chip">{usersCount}</span>}
           </button>
-        )}
+        )} */}
 
         <div className="user-profile-widget">
           <div className="user-avatar-circle">
@@ -80,7 +92,7 @@ export function AppHeader({
             type="button"
             onClick={onLogout}
             className="sign-out-btn"
-            title="Sign out of HomeNest"
+            title="Sign out of FamDen"
           >
             <span className="sign-out-icon">🚪</span>
             <span>Sign Out</span>

@@ -14,8 +14,8 @@ app.use(express.urlencoded({ extended: true }));
 app.get('/api/health', (req, res) => {
     res.json({
         success: true,
-        app: 'FamDen',
-        message: 'FamDen API is running',
+        app: 'KinDrive',
+        message: 'KinDrive API is running',
         timestamp: new Date().toISOString(),
     });
 });
@@ -23,7 +23,7 @@ app.get('/api/health', (req, res) => {
 // Root endpoint
 app.get('/api', (req, res) => {
     res.json({
-        name: 'FamDen API',
+        name: 'KinDrive API',
         version: '1.0.0',
     });
 });
@@ -62,7 +62,7 @@ app.use(
 
 // Start server
 const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`FamDen API running at http://localhost:${PORT}`);
+    console.log(`KinDrive API running at http://localhost:${PORT}`);
 });
 
 // Disable timeout (0 = infinite) for large file uploads (up to 5GB)

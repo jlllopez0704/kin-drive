@@ -8,7 +8,7 @@ function basicAuthMiddleware(req, res, next) {
     const authHeader = req.headers.authorization;
 
     if (!authHeader || !authHeader.startsWith('Basic ')) {
-        res.setHeader('WWW-Authenticate', 'Basic realm="FamDen"');
+        res.setHeader('WWW-Authenticate', 'Basic realm="KinDrive"');
         return res.status(401).json({ message: 'Authentication required.' });
     }
 

@@ -31,7 +31,9 @@ export function AppHeader({
                 <span className="role-chip member-chip">👤 Family Member</span>
               )}
             </div>
-            <h1 className="brand-title">FamDen</h1>
+            <h1 className="brand-title">
+              KinDrive <span className="brand-version">v1.2.1</span>
+            </h1>
             <p className="brand-tagline">Your family hub & secure shared vault</p>
           </div>
         </div>
@@ -92,7 +94,7 @@ export function AppHeader({
             type="button"
             onClick={onLogout}
             className="sign-out-btn"
-            title="Sign out of FamDen"
+            title="Sign out of KinDrive"
           >
             <span className="sign-out-icon">🚪</span>
             <span>Sign Out</span>

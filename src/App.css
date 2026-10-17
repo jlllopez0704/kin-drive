@@ -230,7 +230,7 @@ footer {
   display: flex;
   gap: 12px;
   align-items: center;
-  max-width: 600px;
+  max-width: 800px;
 }
 
 .file-upload-row input[type="file"] {
@@ -238,6 +238,14 @@ footer {
   background: #f8fafc;
   cursor: pointer;
   max-width: 400px;
+}
+
+.file-upload-row button[type="submit"] {
+  width: 200px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
 }
 
 .upload-progress-container {
@@ -279,6 +287,31 @@ footer {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.file-table-filters {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.file-table-filters input,
+.file-table-filters select {
+  min-width: 190px;
+  padding: 9px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.file-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-top: 14px;
+  color: #4b5563;
+  font-size: 13px;
 }
 
 .file-link {
@@ -486,6 +519,78 @@ select:focus {
   gap: 8px;
 }
 
+.storage-menu {
+  position: relative;
+}
+
+.storage-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.storage-menu-dropdown {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 180px;
+  padding: 6px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+}
+
+.storage-menu-dropdown button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #334155;
+  text-align: left;
+  font-size: 13px;
+}
+
+.storage-menu-dropdown button:hover {
+  background: #f1f5f9;
+}
+
+.note-modal {
+  max-width: 560px;
+}
+
+.note-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 16px;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.note-field input,
+.note-field textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  color: #1e293b;
+  background: #ffffff;
+  font: inherit;
+  font-weight: 400;
+}
+
+.note-field textarea {
+  min-height: 180px;
+  resize: vertical;
+}
+
 .storage-breadcrumbs {
   display: flex;
   align-items: center;
@@ -634,9 +739,7 @@ select:focus {
     width: 100%;
   }
 
-  .storage-actions button {
-    flex: 1;
-  }
+  .storage-menu-trigger { width: 100%; justify-content: center; }
 }
 
 .create-user-form {
@@ -980,6 +1083,21 @@ select:focus {
   line-height: 1.1;
 }
 
+.brand-version {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 3px 7px;
+  border: 1px solid #bfdbfe;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+  -webkit-text-fill-color: #2563eb;
+}
+
 .brand-tagline {
   margin: 2px 0 0;
   font-size: 13px;
@@ -1286,6 +1404,30 @@ select:focus {
   background: #fff;
   border-radius: 18px;
   box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22);
+}
+
+.video-preview-modal {
+  width: min(100%, 900px);
+}
+
+.video-preview-modal .modal-actions {
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0;
+}
+
+.video-preview-modal h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.video-preview {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  margin-top: 16px;
+  background: #000;
+  border-radius: 10px;
 }
 
 .modal-close-button {

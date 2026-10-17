@@ -43,7 +43,7 @@ export function AppLayout({
         <div className="footer-content">
           <div className="footer-brand">
             <span>🏡</span>
-            <strong>FamDen</strong>
+            <strong>KinDrive</strong>
             <span className="footer-divider">•</span>
             <span>Your family, organized & protected</span>
           </div>

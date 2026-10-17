@@ -1,8 +1,8 @@
 {
-  "name": "famden-backend",
+  "name": "kindrive-backend",
   "version": "1.0.0",
   "private": true,
-  "description": "FamDen backend API",
+  "description": "KinDrive backend API",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

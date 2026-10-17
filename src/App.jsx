@@ -1,7 +1,10 @@
 
 import { useEffect, useState, useRef } from 'react'
+import { ChevronDown, FileText, FolderPlus, RefreshCw, Upload } from 'lucide-react'
 import AppLayout from './components/layouts/AppLayout'
 import './App.css'
+import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 
 const emptyForm = {
   first_name: '',
@@ -31,6 +34,16 @@ function formatFileSize(bytes) {
   return `${gb.toFixed(2)} GB`
 }
 
+function formatFileType(file) {
+  if (file.type) return file.type
+  const extension = file.name?.split('.').pop()
+  return extension && extension !== file.name ? extension.toUpperCase() : 'Unknown'
+}
+
+function isVideoFile(file) {
+  return ['MP4', 'WEBM', 'OGG', 'MOV', 'M4V', 'AVI'].includes(formatFileType(file))
+}
+
 function formatSpeed(bytesPerSecond) {
   if (!bytesPerSecond || bytesPerSecond <= 0) return '0 KB/s'
   const kb = bytesPerSecond / 1024
@@ -40,10 +53,10 @@ function formatSpeed(bytesPerSecond) {
 }
 
 function App() {
-  const [token, setToken] = useState(() => localStorage.getItem('famden_token') || localStorage.getItem('homenest_token') || '')
+  const [token, setToken] = useState(() => localStorage.getItem('kindrive_token') || localStorage.getItem('famden_token') || localStorage.getItem('homenest_token') || '')
   const [currentUser, setCurrentUser] = useState(() => {
     try {
-      const saved = localStorage.getItem('famden_user') || localStorage.getItem('homenest_user')
+      const saved = localStorage.getItem('kindrive_user') || localStorage.getItem('famden_user') || localStorage.getItem('homenest_user')
       return saved ? JSON.parse(saved) : null
     } catch {
       return null
@@ -75,10 +88,21 @@ function App() {
   const [currentFolder, setCurrentFolder] = useState('')
   const [filesLoading, setFilesLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
-  const [selectedFile, setSelectedFile] = useState(null)
+  const [selectedFiles, setSelectedFiles] = useState([])
+  const [previewFile, setPreviewFile] = useState(null)
+  const [fileSearch, setFileSearch] = useState('')
+  const [fileTypeFilter, setFileTypeFilter] = useState('all')
+  const [filePage, setFilePage] = useState(1)
   const [uploadProgress, setUploadProgress] = useState(null)
   const [showFolderForm, setShowFolderForm] = useState(false)
   const [folderName, setFolderName] = useState('')
+  const [showStorageMenu, setShowStorageMenu] = useState(false)
+  const [showNoteModal, setShowNoteModal] = useState(false)
+  const [noteName, setNoteName] = useState('note.txt')
+  const [noteContent, setNoteContent] = useState('')
+  const [noteFile, setNoteFile] = useState(null)
+  const [noteEditing, setNoteEditing] = useState(false)
+  const [noteSaving, setNoteSaving] = useState(false)
   const [folderMenu, setFolderMenu] = useState(null)
   const [renameFolder, setRenameFolder] = useState(null)
   const [renameName, setRenameName] = useState('')
@@ -88,6 +112,8 @@ function App() {
   const [activeTab, setActiveTab] = useState('all')
 
   function handleLogout() {
+    localStorage.removeItem('kindrive_token')
+    localStorage.removeItem('kindrive_user')
     localStorage.removeItem('famden_token')
     localStorage.removeItem('famden_user')
     localStorage.removeItem('homenest_token')
@@ -119,8 +145,8 @@ function App() {
 
       setToken(data.token)
       setCurrentUser(data.user)
-      localStorage.setItem('famden_token', data.token)
-      localStorage.setItem('famden_user', JSON.stringify(data.user))
+      localStorage.setItem('kindrive_token', data.token)
+      localStorage.setItem('kindrive_user', JSON.stringify(data.user))
       setLoginForm({ username: '', password: '' })
     } catch (err) {
       setLoginError(err.message)
@@ -191,6 +217,72 @@ function App() {
     }
   }
 
+  async function handleCreateNote(event) {
+    event.preventDefault()
+    const name = noteName.trim()
+    if (!name) return
+    const fileName = name.toLowerCase().endsWith('.txt') ? name : `${name}.txt`
+
+    try {
+      setError('')
+      const formData = new FormData()
+      formData.append('folder', currentFolder)
+      formData.append('files', new File([noteContent], fileName, { type: 'text/plain' }))
+      const response = await fetch('/api/files', {
+        method: 'POST',
+        headers: authHeaders,
+        body: formData,
+      })
+      const data = await response.json()
+      if (response.status === 401) return handleLogout()
+      if (!response.ok) throw new Error(data.message || 'Failed to create note.')
+      setShowStorageMenu(false)
+      setShowNoteModal(false)
+      setNoteName('note.txt')
+      setNoteContent('')
+      await loadFiles(currentFolder)
+    } catch (err) {
+      setError(err.message || 'Failed to create note.')
+    }
+  }
+
+  async function openTextFile(file) {
+    try {
+      const response = await fetch(`${file.url}&token=${encodeURIComponent(token)}`)
+      if (!response.ok) throw new Error('Failed to open text file.')
+      setNoteFile(file)
+      setNoteName(file.name)
+      setNoteContent(await response.text())
+      setNoteEditing(false)
+      setShowNoteModal(true)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function handleUpdateNote(event) {
+    event.preventDefault()
+    if (!noteFile) return
+    setNoteSaving(true)
+    try {
+      const response = await fetch('/api/files/item', {
+        method: 'PATCH',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: noteFile.path, content: noteContent }),
+      })
+      const data = await response.json()
+      if (response.status === 401) return handleLogout()
+      if (!response.ok) throw new Error(data.message || 'Failed to update note.')
+      setNoteEditing(false)
+      setShowNoteModal(false)
+      await loadFiles(currentFolder)
+    } catch (err) {
+      setError(err.message || 'Failed to update note.')
+    } finally {
+      setNoteSaving(false)
+    }
+  }
+
   async function handleRenameFolder(folder) {
     setFolderMenu(null)
     setRenameFolder(folder)
@@ -239,15 +331,16 @@ function App() {
 
   function handleFileUpload(event) {
     event.preventDefault()
-    if (!selectedFile) return
+    if (selectedFiles.length === 0) return
 
     setUploading(true)
     setError('')
-    setUploadProgress({ loaded: 0, total: selectedFile.size, percentage: 0, speed: 0 })
+    const totalSize = selectedFiles.reduce((total, file) => total + file.size, 0)
+    setUploadProgress({ loaded: 0, total: totalSize, percentage: 0, speed: 0 })
 
     const formData = new FormData()
     formData.append('folder', currentFolder)
-    formData.append('file', selectedFile)
+    selectedFiles.forEach((file) => formData.append('files', file))
 
     const xhr = new XMLHttpRequest()
     let lastLoaded = 0
@@ -293,7 +386,7 @@ function App() {
       }
 
       if (xhr.status >= 200 && xhr.status < 300) {
-        setSelectedFile(null)
+        setSelectedFiles([])
         if (fileInputRef.current) {
           fileInputRef.current.value = ''
         }
@@ -442,7 +535,7 @@ function App() {
 
       setMembers(await response.json())
     } catch (err) {
-      setError(err.message || 'Cannot connect to FamDen API.')
+      setError(err.message || 'Cannot connect to KinDrive API.')
     } finally {
       setLoading(false)
     }
@@ -591,7 +684,7 @@ function App() {
       <main className="app login-container">
         <div className="login-card">
           <p className="eyebrow">WELCOME TO</p>
-          <h1>FamDen</h1>
+          <h1>KinDrive</h1>
           <p className="subtitle">Sign in to access your family space & storage</p>
 
           {loginError && <div className="error-message">{loginError}</div>}
@@ -636,6 +729,16 @@ function App() {
     ] : []),
     { id: 'storage', label: 'Storage', icon: '📁', count: files.length },
   ]
+
+  const fileTypes = [...new Set(files.map((file) => formatFileType(file)))].sort()
+  const matchingFiles = files.filter((file) => {
+    const matchesName = file.name.toLowerCase().includes(fileSearch.toLowerCase())
+    const matchesType = fileTypeFilter === 'all' || formatFileType(file) === fileTypeFilter
+    return matchesName && matchesType
+  })
+  const filesPerPage = 10
+  const totalFilePages = Math.max(1, Math.ceil(matchingFiles.length / filesPerPage))
+  const visibleFiles = matchingFiles.slice((filePage - 1) * filesPerPage, filePage * filesPerPage)
 
   return (
     <AppLayout
@@ -1003,10 +1106,17 @@ function App() {
               </div>
               <button type="button" className="modal-close-button" onClick={() => setAccountMember(null)} aria-label="Close">×</button>
             </div>
-            <label className="edit-switch">
+            <div className="edit-switch">
+
+            </div>
+            <div className="flex items-center space-x-2">
+              <Switch id="airplane-mode" />
+              <Label htmlFor="airplane-mode">Airplane Mode</Label>
+            </div>
+            {/* <label className="edit-switch">
               <input type="checkbox" checked={accountEditable} onChange={(event) => setAccountEditable(event.target.checked)} />
               <span>{accountEditable ? 'Editable' : 'Read only'}</span>
-            </label>
+            </label> */}
             <div className="form-grid account-form-grid">
               <label>Username<input value={accountMember.account_username} disabled={!accountEditable} onChange={(event) => setAccountMember((previous) => ({ ...previous, account_username: event.target.value }))} /></label>
               <label>Display name<input value={accountMember.account_name} disabled={!accountEditable} onChange={(event) => setAccountMember((previous) => ({ ...previous, account_name: event.target.value }))} /></label>
@@ -1056,28 +1166,68 @@ function App() {
               </nav>
             </div>
             <div className="storage-actions">
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={() => {
-                  setShowFolderForm((shown) => !shown)
-                  setFolderName('')
-                }}
-              >
-                {showFolderForm ? 'Cancel' : 'New Folder'}
-              </button>
-              <button
-                type="button"
-                className="secondary-button"
-                onClick={() => {
-                  setFilesLoading(true)
-                  loadFiles(currentFolder)
-                }}
-              >
-                Refresh
-              </button>
+              <div className="storage-menu">
+                <button
+                  type="button"
+                  className="secondary-button storage-menu-trigger"
+                  aria-expanded={showStorageMenu}
+                  onClick={() => setShowStorageMenu((shown) => !shown)}
+                >
+                  Actions <ChevronDown size={15} aria-hidden="true" />
+                </button>
+                {showStorageMenu && (
+                  <div className="storage-menu-dropdown">
+                    <button type="button" onClick={() => { setShowFolderForm((shown) => !shown); setFolderName(''); setShowStorageMenu(false) }}>
+                      <FolderPlus size={16} aria-hidden="true" />
+                      {showFolderForm ? 'Cancel folder' : 'New folder'}
+                    </button>
+                    <button type="button" onClick={() => { setNoteFile(null); setNoteEditing(true); setShowNoteModal(true); setShowStorageMenu(false) }}>
+                      <FileText size={16} aria-hidden="true" />
+                      Create note (.txt)
+                    </button>
+                    <button type="button" onClick={() => { setFilesLoading(true); loadFiles(currentFolder); setShowStorageMenu(false) }}>
+                      <RefreshCw size={16} aria-hidden="true" />
+                      Refresh
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
+
+          {showNoteModal && (
+            <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowNoteModal(false)}>
+              <section className="account-modal note-modal" role="dialog" aria-modal="true" aria-labelledby="create-note-title">
+                <div className="section-heading">
+                  <div>
+                    <p className="eyebrow">NEW TEXT FILE</p>
+                    <h2 id="create-note-title">{noteFile ? noteFile.name : 'Create note'}</h2>
+                  </div>
+                  <button type="button" className="modal-close-button" onClick={() => setShowNoteModal(false)} aria-label="Close">×</button>
+                </div>
+                {noteFile && (
+                  <div className="edit-switch">
+                    <Switch id="note-edit-switch" checked={noteEditing} onCheckedChange={setNoteEditing} />
+                    <Label htmlFor="note-edit-switch">{noteEditing ? 'Editing enabled' : 'Read only'}</Label>
+                  </div>
+                )}
+                <form onSubmit={noteFile ? handleUpdateNote : handleCreateNote}>
+                  <label className="note-field">
+                    File name
+                    <input value={noteName} onChange={(event) => setNoteName(event.target.value)} placeholder="note.txt" autoFocus required readOnly={Boolean(noteFile)} />
+                  </label>
+                  <label className="note-field">
+                    Note
+                    <textarea value={noteContent} onChange={(event) => setNoteContent(event.target.value)} placeholder="Write your note here..." rows={10} readOnly={Boolean(noteFile) && !noteEditing} />
+                  </label>
+                  <div className="modal-actions">
+                    <button type="button" className="secondary-button" onClick={() => setShowNoteModal(false)}>Close</button>
+                    {(!noteFile || noteEditing) && <button type="submit" className="primary-button" disabled={noteSaving}>{noteSaving ? 'Saving...' : noteFile ? 'Save update' : 'Create note'}</button>}
+                  </div>
+                </form>
+              </section>
+            </div>
+          )}
 
           {showFolderForm && (
             <form onSubmit={handleCreateFolder} className="create-folder-form">
@@ -1106,9 +1256,11 @@ function App() {
               <input
                 type="file"
                 ref={fileInputRef}
-                onChange={(e) => setSelectedFile(e.target.files[0] || null)}
+                onChange={(e) => setSelectedFiles(Array.from(e.target.files || []))}
+                multiple
               />
-              <button type="submit" disabled={!selectedFile || uploading}>
+              <button type="submit" disabled={selectedFiles.length === 0 || uploading}>
+                <Upload size={16} aria-hidden="true" />
                 {uploading ? 'Uploading...' : 'Upload file'}
               </button>
             </div>
@@ -1198,19 +1350,46 @@ function App() {
                 </div>
               )}
 
-              {files.length > 0 ? (
+              {files.length > 0 && (
+                <div className="file-table-filters mt-4">
+                  <input
+                    type="search"
+                    value={fileSearch}
+                    placeholder="Search file name"
+                    aria-label="Search file name"
+                    onChange={(event) => {
+                      setFileSearch(event.target.value)
+                      setFilePage(1)
+                    }}
+                  />
+                  <select
+                    value={fileTypeFilter}
+                    aria-label="Filter by file type"
+                    onChange={(event) => {
+                      setFileTypeFilter(event.target.value)
+                      setFilePage(1)
+                    }}
+                  >
+                    <option value="all">All types</option>
+                    {fileTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+                  </select>
+                </div>
+              )}
+
+              {visibleFiles.length > 0 ? (
                 <div className="table-wrapper">
                   <table>
                     <thead>
                       <tr>
                         <th>File Name</th>
+                        <th>Type</th>
                         <th>Size</th>
                         <th>Uploaded</th>
                         <th>Action</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {files.map((file) => (
+                      {visibleFiles.map((file) => (
                         <tr key={file.path}>
                           <td>
                             <a
@@ -1222,6 +1401,7 @@ function App() {
                               {file.name}
                             </a>
                           </td>
+                          <td>{formatFileType(file)}</td>
                           <td>{formatFileSize(file.size)}</td>
                           <td>
                             {file.updated_at
@@ -1230,6 +1410,20 @@ function App() {
                           </td>
                           <td>
                             <div className="table-actions">
+                              {isVideoFile(file) && (
+                                <button
+                                  type="button"
+                                  className="secondary-button download-btn"
+                                  onClick={() => setPreviewFile(file)}
+                                >
+                                  Play
+                                </button>
+                              )}
+                              {file.name.toLowerCase().endsWith('.txt') && (
+                                <button type="button" className="secondary-button download-btn" onClick={() => openTextFile(file)}>
+                                  View
+                                </button>
+                              )}
                               <a
                                 href={`${file.url}&download=true&token=${encodeURIComponent(token)}`}
                                 className="secondary-button download-btn"
@@ -1250,7 +1444,16 @@ function App() {
                       ))}
                     </tbody>
                   </table>
+                  {totalFilePages > 1 && (
+                    <div className="file-pagination">
+                      <button type="button" className="secondary-button" disabled={filePage === 1} onClick={() => setFilePage((page) => page - 1)}>Previous</button>
+                      <span>Page {Math.min(filePage, totalFilePages)} of {totalFilePages}</span>
+                      <button type="button" className="secondary-button" disabled={filePage >= totalFilePages} onClick={() => setFilePage((page) => page + 1)}>Next</button>
+                    </div>
+                  )}
                 </div>
+              ) : files.length > 0 ? (
+                <p className="empty-state">No files match your search or type filter.</p>
               ) : folders.length === 0 ? (
                 <p className="empty-state">
                   {currentFolder
@@ -1258,6 +1461,29 @@ function App() {
                     : 'No files or folders yet. Create a folder or upload a file above.'}
                 </p>
               ) : null}
+
+              {previewFile && (
+                <div
+                  className="modal-backdrop"
+                  role="presentation"
+                  onMouseDown={(event) => event.target === event.currentTarget && setPreviewFile(null)}
+                >
+                  <section className="account-modal video-preview-modal" role="dialog" aria-modal="true" aria-labelledby="video-preview-title">
+                    <div className="modal-actions">
+                      <h2 id="video-preview-title">{previewFile.name}</h2>
+                      <button type="button" className="modal-close-button" onClick={() => setPreviewFile(null)} aria-label="Close">×</button>
+                    </div>
+                    <video
+                      className="video-preview"
+                      controls
+                      autoPlay
+                      src={`${previewFile.url}&token=${encodeURIComponent(token)}`}
+                    >
+                      Your browser does not support video playback.
+                    </video>
+                  </section>
+                </div>
+              )}
             </>
           )}
         </section>

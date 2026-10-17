@@ -2,10 +2,41 @@ const express = require('express');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const { spawn } = require('child_process');
 
 const router = express.Router();
 
 const storageDir = path.resolve(__dirname, '..', 'storage');
+const LARGE_VIDEO_SIZE = 500 * 1024 * 1024;
+const VIDEO_EXTENSIONS = new Set(['.mp4', '.mkv', '.avi', '.mov', '.m4v', '.webm', '.mpeg', '.mpg']);
+
+function optimizeLargeVideo(filePath) {
+    const extension = path.extname(filePath).toLowerCase();
+    if (!VIDEO_EXTENSIONS.has(extension) || fs.statSync(filePath).size < LARGE_VIDEO_SIZE) return;
+
+    const outputPath = `${filePath}.tv.mp4`;
+    const ffmpeg = spawn('ffmpeg', [
+        '-y', '-i', filePath,
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
+        '-c:a', 'aac', '-b:a', '128k',
+        '-movflags', '+faststart', outputPath
+    ]);
+
+    ffmpeg.on('error', (error) => {
+        if (error.code !== 'ENOENT') console.error(`FFmpeg could not process ${filePath}:`, error.message);
+    });
+    ffmpeg.on('close', (code) => {
+        if (code !== 0) {
+            if (fs.existsSync(outputPath)) fs.rmSync(outputPath, { force: true });
+            console.error(`FFmpeg exited with code ${code} for ${filePath}`);
+        }
+    });
+}
+
+function getFileType(filename) {
+    const extension = path.extname(filename).slice(1).toUpperCase();
+    return extension || 'Unknown';
+}
 
 if (!fs.existsSync(storageDir)) {
     fs.mkdirSync(storageDir, { recursive: true });
@@ -120,6 +151,7 @@ router.get('/browse', (req, res) => {
                 const relativePath = currentFolder ? `${currentFolder}/${entry.name}` : entry.name;
                 return {
                     name: entry.name,
+                    type: getFileType(entry.name),
                     path: relativePath,
                     size: stats.size,
                     created_at: stats.birthtime,
@@ -153,6 +185,7 @@ router.get('/', (req, res) => {
                 const stats = fs.statSync(filePath);
                 return {
                     name: entry.name,
+                    type: getFileType(entry.name),
                     size: stats.size,
                     created_at: stats.birthtime,
                     updated_at: stats.mtime,
@@ -247,30 +280,34 @@ router.post('/', (req, res) => {
         req.socket.setTimeout(0);
     }
 
-    upload.single('file')(req, res, (err) => {
+    upload.array('files')(req, res, (err) => {
         if (err instanceof multer.MulterError) {
             return res.status(400).json({ message: `Upload error: ${err.message}` });
         } else if (err) {
             return res.status(err.statusCode || 500).json({ message: `Upload error: ${err.message}` });
         }
 
-        if (!req.file) {
-            return res.status(400).json({ message: 'No file provided in form field "file".' });
+        if (!req.files || req.files.length === 0) {
+            return res.status(400).json({ message: 'No files provided in form field "files".' });
         }
 
         res.status(201).json({
-            message: 'File uploaded successfully.',
-            file: {
-                name: req.file.filename,
-                path: req.body.folder ? `${req.body.folder}/${req.file.filename}` : req.file.filename,
-                original_name: req.file.originalname,
-                size: req.file.size,
-                mimetype: req.file.mimetype,
-                url: `/api/files/item?path=${encodeURIComponent(
-                    req.body.folder ? `${req.body.folder}/${req.file.filename}` : req.file.filename
-                )}`
-            }
+            message: 'Files uploaded successfully.',
+            files: req.files.map((file) => {
+                const filePath = req.body.folder ? `${req.body.folder}/${file.filename}` : file.filename;
+                return {
+                    name: file.filename,
+                    path: filePath,
+                    original_name: file.originalname,
+                    size: file.size,
+                    mimetype: file.mimetype,
+                    url: `/api/files/item?path=${encodeURIComponent(filePath)}`
+                };
+            })
         });
+
+        // Process large movies in the background so the upload request is not held open.
+        req.files.forEach((file) => optimizeLargeVideo(file.path));
     });
 });
 
@@ -286,6 +323,23 @@ router.get('/item', (req, res) => {
         return res.download(filePath, filename);
     }
     res.sendFile(filePath);
+});
+
+// PATCH /api/files/item - Update a text file
+router.patch('/item', (req, res) => {
+    const filePath = resolveStorageFile(req.body.path);
+    if (!filePath || path.extname(filePath).toLowerCase() !== '.txt') {
+        return res.status(400).json({ message: 'Only .txt files can be updated.' });
+    }
+    if (typeof req.body.content !== 'string') {
+        return res.status(400).json({ message: 'Text content is required.' });
+    }
+    try {
+        fs.writeFileSync(filePath, req.body.content, 'utf8');
+        res.json({ message: 'Text file updated successfully.' });
+    } catch (err) {
+        res.status(500).json({ message: `Failed to update file: ${err.message}` });
+    }
 });
 
 // DELETE /api/files/item?path= - Delete a file in any folder

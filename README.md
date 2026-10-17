@@ -1,6 +1,6 @@
-# FamDen
+# KinDrive
 
-FamDen is a family organizer web application designed to manage family members and household details in one place. It features a React frontend powered by Vite and a Node.js + Express backend powered by SQLite.
+KinDrive is a family organizer web application designed to manage family members and household details in one place. It features a React frontend powered by Vite and a Node.js + Express backend powered by SQLite.
 
 ---
 

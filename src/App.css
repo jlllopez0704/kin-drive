@@ -1399,7 +1399,7 @@ select:focus {
 }
 
 .account-modal {
-  width: min(100%, 560px);
+  width: min(100%, 900px);
   padding: 28px;
   background: #fff;
   border-radius: 18px;
@@ -1451,6 +1451,39 @@ select:focus {
 
 .account-form-grid {
   grid-template-columns: 1fr;
+}
+
+.download-link {
+  color: #2563eb;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.download-link:hover {
+  color: #1d4ed8;
+}
+
+.account-modal-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+}
+
+.account-modal-column {
+  min-width: 0;
+}
+
+.account-modal-column .form-section-label {
+  margin-top: 0;
+}
+
+@media (max-width: 700px) {
+  .account-modal-columns {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
 }
 
 .modal-actions {

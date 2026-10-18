@@ -1,8 +1,12 @@
 
 import { useEffect, useState, useRef } from 'react'
-import { ChevronDown, FileText, FolderPlus, RefreshCw, Upload } from 'lucide-react'
 import AppLayout from './components/layouts/AppLayout'
+import { Button } from "@/components/ui/button"
+import Families from './pages/Families'
+import AddFamilyMember from './pages/AddFamilyMember'
+import Directories from './pages/Directories'
 import './App.css'
+import { ChevronDown, FileText, FolderPlus, RefreshCw, Upload } from 'lucide-react'
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 
@@ -652,6 +656,20 @@ function App() {
     setAccountSaving(true)
     setError('')
     try {
+      const memberResponse = await fetch(`/api/family-members/${accountMember.id}`, {
+        method: 'PUT',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          first_name: accountMember.first_name,
+          last_name: accountMember.last_name,
+          relationship: accountMember.relationship,
+          birth_date: accountMember.birth_date,
+          contact_number: accountMember.contact_number,
+        }),
+      })
+      const memberData = await memberResponse.json()
+      if (memberResponse.status === 401) { handleLogout(); return }
+      if (!memberResponse.ok) throw new Error(memberData.message || 'Failed to update family member.')
       const response = await fetch(`/api/family-members/${accountMember.id}/account`, {
         method: 'PUT',
         headers: { ...authHeaders, 'Content-Type': 'application/json' },
@@ -668,7 +686,7 @@ function App() {
       }
       if (!response.ok) throw new Error(data.message || 'Failed to update account.')
       setMembers((previous) => previous.map((member) => member.id === accountMember.id
-        ? { ...member, user_username: data.username, user_name: data.name, user_role: data.role }
+        ? { ...memberData, user_username: data.username, user_name: data.name, user_role: data.role }
         : member))
       setAccountMember(null)
       setUserSuccessMessage('Account updated successfully.')
@@ -713,9 +731,9 @@ function App() {
               />
             </label>
 
-            <button type="submit" disabled={loginLoading} className="login-submit-btn">
+            <Button type="submit" disabled={loginLoading} className="login-submit-btn">
               {loginLoading ? 'Signing in...' : 'Sign In'}
-            </button>
+            </Button>
           </form>
         </div>
       </main>
@@ -761,14 +779,14 @@ function App() {
         <section className="panel user-management-panel">
           <div className="section-heading">
             <h2>User Management (Admin)</h2>
-            <button
+            <Button
               type="button"
               className="secondary-button"
               onClick={loadUsers}
               disabled={usersLoading}
             >
               Refresh Users
-            </button>
+            </Button>
           </div>
 
           <form onSubmit={handleCreateUser} className="create-user-form">
@@ -819,9 +837,9 @@ function App() {
               </label>
             </div>
 
-            <button type="submit" disabled={creatingUser} className="primary-button">
+            <Button type="submit" disabled={creatingUser} className="primary-button">
               {creatingUser ? 'Creating...' : '+ Create New User'}
-            </button>
+            </Button>
           </form>
 
           <div className="users-list-wrapper">
@@ -853,13 +871,13 @@ function App() {
                         <td>{new Date(u.created_at).toLocaleDateString()}</td>
                         <td>
                           {u.id !== currentUser.id && (
-                            <button
+                            <Button
                               type="button"
                               className="delete-button"
                               onClick={() => handleDeleteUser(u.id)}
                             >
                               Delete
-                            </button>
+                            </Button>
                           )}
                         </td>
                       </tr>
@@ -872,625 +890,32 @@ function App() {
         </section>
       )} */}
 
-      {currentUser?.role === 'administrator' && (activeTab === 'all' || activeTab === 'add-member') && (
-        <section className="panel add-member-panel">
-          <div className="section-heading">
-            <h2>Add a Family Member</h2>
-          </div>
-
-          <form onSubmit={handleSubmit}>
-            <div className="form-section-label">👤 Member Information</div>
-            <div className="form-grid">
-              <label>
-                First name *
-                <input
-                  name="first_name"
-                  value={form.first_name}
-                  onChange={handleChange}
-                  required
-                  maxLength={100}
-                  placeholder="Juan"
-                />
-              </label>
-
-              <label>
-                Last name *
-                <input
-                  name="last_name"
-                  value={form.last_name}
-                  onChange={handleChange}
-                  required
-                  maxLength={100}
-                  placeholder="Dela Cruz"
-                />
-              </label>
-
-              <label>
-                Relationship
-                <input
-                  name="relationship"
-                  value={form.relationship}
-                  onChange={handleChange}
-                  maxLength={50}
-                  placeholder="Father, Mother, Child..."
-                />
-              </label>
-
-              <label>
-                Birth date
-                <input
-                  type="date"
-                  name="birth_date"
-                  value={form.birth_date}
-                  onChange={handleChange}
-                />
-              </label>
-
-              <label className="full-width">
-                Contact number
-                <input
-                  type="tel"
-                  name="contact_number"
-                  value={form.contact_number}
-                  onChange={handleChange}
-                  maxLength={30}
-                  placeholder="09XXXXXXXXX"
-                />
-              </label>
-            </div>
-
-            <div className="form-section-label form-section-label--account">🔐 Account Setup</div>
-            <div className="form-grid">
-              <label>
-                Username *
-                <input
-                  name="username"
-                  value={form.username}
-                  onChange={handleChange}
-                  required
-                  maxLength={50}
-                  placeholder="e.g. juan.delacruz"
-                  autoComplete="new-password"
-                />
-              </label>
-
-              <label>
-                Password *
-                <input
-                  type="password"
-                  name="password"
-                  value={form.password}
-                  onChange={handleChange}
-                  required
-                  minLength={4}
-                  placeholder="Min. 4 characters"
-                  autoComplete="new-password"
-                />
-              </label>
-
-              <label className="full-width">
-                Role
-                <div className="role-selector">
-                  <label className={`role-option ${form.role === 'administrator' ? 'selected' : ''}`}>
-                    <input
-                      type="radio"
-                      name="role"
-                      value="administrator"
-                      checked={form.role === 'administrator'}
-                      onChange={handleChange}
-                    />
-                    <span className="role-option-icon">👑</span>
-                    <span className="role-option-content">
-                      <span className="role-option-title">Administrator</span>
-                      <span className="role-option-desc">Family Head — full access</span>
-                    </span>
-                  </label>
-
-                  <label className={`role-option ${form.role === 'standard' ? 'selected' : ''}`}>
-                    <input
-                      type="radio"
-                      name="role"
-                      value="standard"
-                      checked={form.role === 'standard'}
-                      onChange={handleChange}
-                    />
-                    <span className="role-option-icon">👤</span>
-                    <span className="role-option-content">
-                      <span className="role-option-title">Standard</span>
-                      <span className="role-option-desc">Family Member — regular access</span>
-                    </span>
-                  </label>
-                </div>
-              </label>
-            </div>
-
-            <button type="submit" disabled={saving} className="submit-member-btn">
-              {saving ? 'Adding...' : '+ Add Family Member'}
-            </button>
-          </form>
-        </section>
-      )}
-
-      {currentUser?.role === 'administrator' && (activeTab === 'all' || activeTab === 'members') && (
-        <section className="panel">
-          <div className="section-heading">
-            <h2>Family members</h2>
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => {
-                setLoading(true)
-                loadMembers()
-              }}
-            >
-              Refresh
-            </button>
-          </div>
-
-          {loading ? (
-            <p className="empty-state">Loading family members...</p>
-          ) : members.length === 0 ? (
-            <p className="empty-state">
-              No family members yet. Add your first member above.
-            </p>
-          ) : (
-            <div className="table-wrapper">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Relationship</th>
-                    <th>Aligned User</th>
-                    <th>Birth date</th>
-                    <th>Contact</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {members.map((member) => (
-                    <tr key={member.id}>
-                      <td>
-                        <strong>{member.first_name} {member.last_name}</strong>
-                      </td>
-                      <td>{member.relationship || '—'}</td>
-                      <td>
-                        {member.user_username ? (
-                          <div className="member-account-info">
-                            <span className="aligned-user-tag">
-                              @{member.user_username}
-                            </span>
-                            <span className={`role-badge ${member.user_role}`}>
-                              {member.user_role === 'administrator' ? '👑 Family Head' : '👤 Member'}
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="unlinked-tag">—</span>
-                        )}
-                      </td>
-                      <td>{member.birth_date || '—'}</td>
-                      <td>{member.contact_number || '—'}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className="secondary-button mx-2"
-                          onClick={() => openAccount(member)}
-                          disabled={!member.user_username}
-                        >
-                          View Account
-                        </button>
-                        <button
-                          type="button"
-                          className="delete-button"
-                          onClick={() => handleDelete(member.id)}
-                        >
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      )}
-
-      {accountMember && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setAccountMember(null)}>
-          <section className="account-modal" role="dialog" aria-modal="true" aria-labelledby="account-modal-title">
-            <div className="section-heading">
-              <div>
-                <p className="eyebrow">ACCOUNT INFORMATION</p>
-                <h2 id="account-modal-title">{accountMember.first_name} {accountMember.last_name}</h2>
-              </div>
-              <button type="button" className="modal-close-button" onClick={() => setAccountMember(null)} aria-label="Close">×</button>
-            </div>
-            <div className="edit-switch">
-
-            </div>
-            <div className="flex items-center space-x-2">
-              <Switch id="airplane-mode" />
-              <Label htmlFor="airplane-mode">Airplane Mode</Label>
-            </div>
-            {/* <label className="edit-switch">
-              <input type="checkbox" checked={accountEditable} onChange={(event) => setAccountEditable(event.target.checked)} />
-              <span>{accountEditable ? 'Editable' : 'Read only'}</span>
-            </label> */}
-            <div className="form-grid account-form-grid">
-              <label>Username<input value={accountMember.account_username} disabled={!accountEditable} onChange={(event) => setAccountMember((previous) => ({ ...previous, account_username: event.target.value }))} /></label>
-              <label>Display name<input value={accountMember.account_name} disabled={!accountEditable} onChange={(event) => setAccountMember((previous) => ({ ...previous, account_name: event.target.value }))} /></label>
-              <label>Role<select value={accountMember.account_role} disabled={!accountEditable} onChange={(event) => setAccountMember((previous) => ({ ...previous, account_role: event.target.value }))}><option value="standard">Standard</option><option value="administrator">Administrator</option></select></label>
-            </div>
-            {accountEditable && <div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setAccountEditable(false)}>Cancel</button><button type="button" className="primary-button" onClick={saveAccount} disabled={accountSaving}>{accountSaving ? 'Saving...' : 'Save changes'}</button></div>}
-          </section>
-        </div>
-      )}
-
-      {(activeTab === 'all' || activeTab === 'storage') && (
-        <section className="panel">
-          <div className="section-heading">
-            <div>
-              <h2>Storage ({files.length} {files.length === 1 ? 'file' : 'files'})</h2>
-              <nav className="storage-breadcrumbs" aria-label="Storage location">
-                <button
-                  type="button"
-                  className="breadcrumb-button"
-                  onClick={() => {
-                    setCurrentFolder('')
-                    setFilesLoading(true)
-                    loadFiles('')
-                  }}
-                >
-                  Storage
-                </button>
-                {currentFolder.split('/').filter(Boolean).map((segment, index, segments) => {
-                  const path = segments.slice(0, index + 1).join('/')
-                  return (
-                    <span className="breadcrumb-part" key={path}>
-                      <span aria-hidden="true">/</span>
-                      <button
-                        type="button"
-                        className="breadcrumb-button"
-                        onClick={() => {
-                          setCurrentFolder(path)
-                          setFilesLoading(true)
-                          loadFiles(path)
-                        }}
-                      >
-                        {segment}
-                      </button>
-                    </span>
-                  )
-                })}
-              </nav>
-            </div>
-            <div className="storage-actions">
-              <div className="storage-menu">
-                <button
-                  type="button"
-                  className="secondary-button storage-menu-trigger"
-                  aria-expanded={showStorageMenu}
-                  onClick={() => setShowStorageMenu((shown) => !shown)}
-                >
-                  Actions <ChevronDown size={15} aria-hidden="true" />
-                </button>
-                {showStorageMenu && (
-                  <div className="storage-menu-dropdown">
-                    <button type="button" onClick={() => { setShowFolderForm((shown) => !shown); setFolderName(''); setShowStorageMenu(false) }}>
-                      <FolderPlus size={16} aria-hidden="true" />
-                      {showFolderForm ? 'Cancel folder' : 'New folder'}
-                    </button>
-                    <button type="button" onClick={() => { setNoteFile(null); setNoteEditing(true); setShowNoteModal(true); setShowStorageMenu(false) }}>
-                      <FileText size={16} aria-hidden="true" />
-                      Create note (.txt)
-                    </button>
-                    <button type="button" onClick={() => { setFilesLoading(true); loadFiles(currentFolder); setShowStorageMenu(false) }}>
-                      <RefreshCw size={16} aria-hidden="true" />
-                      Refresh
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {showNoteModal && (
-            <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowNoteModal(false)}>
-              <section className="account-modal note-modal" role="dialog" aria-modal="true" aria-labelledby="create-note-title">
-                <div className="section-heading">
-                  <div>
-                    <p className="eyebrow">NEW TEXT FILE</p>
-                    <h2 id="create-note-title">{noteFile ? noteFile.name : 'Create note'}</h2>
-                  </div>
-                  <button type="button" className="modal-close-button" onClick={() => setShowNoteModal(false)} aria-label="Close">×</button>
-                </div>
-                {noteFile && (
-                  <div className="edit-switch">
-                    <Switch id="note-edit-switch" checked={noteEditing} onCheckedChange={setNoteEditing} />
-                    <Label htmlFor="note-edit-switch">{noteEditing ? 'Editing enabled' : 'Read only'}</Label>
-                  </div>
-                )}
-                <form onSubmit={noteFile ? handleUpdateNote : handleCreateNote}>
-                  <label className="note-field">
-                    File name
-                    <input value={noteName} onChange={(event) => setNoteName(event.target.value)} placeholder="note.txt" autoFocus required readOnly={Boolean(noteFile)} />
-                  </label>
-                  <label className="note-field">
-                    Note
-                    <textarea value={noteContent} onChange={(event) => setNoteContent(event.target.value)} placeholder="Write your note here..." rows={10} readOnly={Boolean(noteFile) && !noteEditing} />
-                  </label>
-                  <div className="modal-actions">
-                    <button type="button" className="secondary-button" onClick={() => setShowNoteModal(false)}>Close</button>
-                    {(!noteFile || noteEditing) && <button type="submit" className="primary-button" disabled={noteSaving}>{noteSaving ? 'Saving...' : noteFile ? 'Save update' : 'Create note'}</button>}
-                  </div>
-                </form>
-              </section>
-            </div>
-          )}
-
-          {showFolderForm && (
-            <form onSubmit={handleCreateFolder} className="create-folder-form">
-              <p className="create-folder-label" >New folder name</p>
-              <div className='create-folder-field'>
-                <input
-                  id="new-folder-name"
-                  type="text"
-                  value={folderName}
-                  onChange={(event) => setFolderName(event.target.value)}
-                  autoFocus
-                  required
-                />
-                <button type="submit" disabled={!folderName.trim()}>
-                  Create Folder
-                </button>
-              </div>
-            </form>
-          )}
-
-          <form onSubmit={handleFileUpload} className="upload-form">
-            <p className="upload-location">
-              Uploading to: <strong>/{currentFolder || 'Storage'}</strong>
-            </p>
-            <div className="file-upload-row">
-              <input
-                type="file"
-                ref={fileInputRef}
-                onChange={(e) => setSelectedFiles(Array.from(e.target.files || []))}
-                multiple
-              />
-              <button type="submit" disabled={selectedFiles.length === 0 || uploading}>
-                <Upload size={16} aria-hidden="true" />
-                {uploading ? 'Uploading...' : 'Upload file'}
-              </button>
-            </div>
-
-            {uploadProgress && (
-              <div className="upload-progress-container">
-                <div className="upload-progress-info">
-                  <span>
-                    Uploading: {uploadProgress.percentage}%
-                    {uploadProgress.speed > 0 && (
-                      <span className="upload-speed"> · {formatSpeed(uploadProgress.speed)}</span>
-                    )}
-                  </span>
-                  <span>
-                    {formatFileSize(uploadProgress.loaded)} / {formatFileSize(uploadProgress.total)}
-                  </span>
-                </div>
-                <div className="progress-bar-track">
-                  <div
-                    className="progress-bar-fill"
-                    style={{ width: `${uploadProgress.percentage}%` }}
-                  />
-                </div>
-              </div>
-            )}
-          </form>
-
-          {filesLoading ? (
-            <p className="empty-state">Loading storage...</p>
-          ) : (
-            <>
-              {folders.length > 0 && (
-                <div className="folder-grid">
-                  {folders.map((folder) => (
-                    <button
-                      type="button"
-                      className="folder-card"
-                      key={folder.path}
-                      onContextMenu={(event) => {
-                        event.preventDefault()
-                        setFolderMenu({ x: event.clientX, y: event.clientY, folder })
-                      }}
-                      onClick={() => {
-                        setCurrentFolder(folder.path)
-                        setFilesLoading(true)
-                        loadFiles(folder.path)
-                      }}
-                    >
-                      <span className="folder-icon" aria-hidden="true">📁</span>
-                      <span className="folder-name">{folder.name}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {folderMenu && (
-                <div
-                  className="folder-context-menu"
-                  style={{ left: folderMenu.x, top: folderMenu.y }}
-                  onMouseLeave={() => setFolderMenu(null)}
-                >
-                  <button type="button" onClick={() => handleRenameFolder(folderMenu.folder)}>Rename</button>
-                  <button type="button" className="context-delete" onClick={() => handleFolderDelete(folderMenu.folder)}>Delete</button>
-                </div>
-              )}
-
-              {renameFolder && (
-                <div className="modal-backdrop" role="presentation">
-                  <section className="account-modal rename-modal" role="dialog" aria-modal="true" aria-labelledby="rename-folder-title">
-                    <div className="section-heading">
-                      <div>
-                        <p className="eyebrow">FOLDER ACTION</p>
-                        <h2 id="rename-folder-title">Rename folder</h2>
-                      </div>
-                      <button type="button" className="modal-close-button" onClick={() => setRenameFolder(null)} aria-label="Close">×</button>
-                    </div>
-                    <form onSubmit={submitRenameFolder}>
-                      <label htmlFor="rename-folder-name">Folder name
-                        <input id="rename-folder-name" value={renameName} onChange={(event) => setRenameName(event.target.value)} autoFocus required />
-                      </label>
-                      <div className="modal-actions">
-                        <button type="button" className="secondary-button" onClick={() => setRenameFolder(null)}>Cancel</button>
-                        <button type="submit" className="primary-button" disabled={renaming || !renameName.trim() || renameName.trim() === renameFolder.name}>{renaming ? 'Renaming...' : 'Rename folder'}</button>
-                      </div>
-                    </form>
-                  </section>
-                </div>
-              )}
-
-              {files.length > 0 && (
-                <div className="file-table-filters mt-4">
-                  <input
-                    type="search"
-                    value={fileSearch}
-                    placeholder="Search file name"
-                    aria-label="Search file name"
-                    onChange={(event) => {
-                      setFileSearch(event.target.value)
-                      setFilePage(1)
-                    }}
-                  />
-                  <select
-                    value={fileTypeFilter}
-                    aria-label="Filter by file type"
-                    onChange={(event) => {
-                      setFileTypeFilter(event.target.value)
-                      setFilePage(1)
-                    }}
-                  >
-                    <option value="all">All types</option>
-                    {fileTypes.map((type) => <option key={type} value={type}>{type}</option>)}
-                  </select>
-                </div>
-              )}
-
-              {visibleFiles.length > 0 ? (
-                <div className="table-wrapper">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>File Name</th>
-                        <th>Type</th>
-                        <th>Size</th>
-                        <th>Uploaded</th>
-                        <th>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visibleFiles.map((file) => (
-                        <tr key={file.path}>
-                          <td>
-                            <a
-                              href={`${file.url}&token=${encodeURIComponent(token)}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="file-link"
-                            >
-                              {file.name}
-                            </a>
-                          </td>
-                          <td>{formatFileType(file)}</td>
-                          <td>{formatFileSize(file.size)}</td>
-                          <td>
-                            {file.updated_at
-                              ? new Date(file.updated_at).toLocaleDateString()
-                              : '—'}
-                          </td>
-                          <td>
-                            <div className="table-actions">
-                              {isVideoFile(file) && (
-                                <button
-                                  type="button"
-                                  className="secondary-button download-btn"
-                                  onClick={() => setPreviewFile(file)}
-                                >
-                                  Play
-                                </button>
-                              )}
-                              {file.name.toLowerCase().endsWith('.txt') && (
-                                <button type="button" className="secondary-button download-btn" onClick={() => openTextFile(file)}>
-                                  View
-                                </button>
-                              )}
-                              <a
-                                href={`${file.url}&download=true&token=${encodeURIComponent(token)}`}
-                                className="secondary-button download-btn"
-                                download
-                              >
-                                Download
-                              </a>
-                              <button
-                                type="button"
-                                className="delete-button"
-                                onClick={() => handleFileDelete(file)}
-                              >
-                                Delete
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {totalFilePages > 1 && (
-                    <div className="file-pagination">
-                      <button type="button" className="secondary-button" disabled={filePage === 1} onClick={() => setFilePage((page) => page - 1)}>Previous</button>
-                      <span>Page {Math.min(filePage, totalFilePages)} of {totalFilePages}</span>
-                      <button type="button" className="secondary-button" disabled={filePage >= totalFilePages} onClick={() => setFilePage((page) => page + 1)}>Next</button>
-                    </div>
-                  )}
-                </div>
-              ) : files.length > 0 ? (
-                <p className="empty-state">No files match your search or type filter.</p>
-              ) : folders.length === 0 ? (
-                <p className="empty-state">
-                  {currentFolder
-                    ? 'This folder is empty. Upload a file or create a subfolder.'
-                    : 'No files or folders yet. Create a folder or upload a file above.'}
-                </p>
-              ) : null}
-
-              {previewFile && (
-                <div
-                  className="modal-backdrop"
-                  role="presentation"
-                  onMouseDown={(event) => event.target === event.currentTarget && setPreviewFile(null)}
-                >
-                  <section className="account-modal video-preview-modal" role="dialog" aria-modal="true" aria-labelledby="video-preview-title">
-                    <div className="modal-actions">
-                      <h2 id="video-preview-title">{previewFile.name}</h2>
-                      <button type="button" className="modal-close-button" onClick={() => setPreviewFile(null)} aria-label="Close">×</button>
-                    </div>
-                    <video
-                      className="video-preview"
-                      controls
-                      autoPlay
-                      src={`${previewFile.url}&token=${encodeURIComponent(token)}`}
-                    >
-                      Your browser does not support video playback.
-                    </video>
-                  </section>
-                </div>
-              )}
-            </>
-          )}
-        </section>
-      )}
-
+      <AddFamilyMember
+        visible={currentUser?.role === 'administrator' && (activeTab === 'all' || activeTab === 'add-member')}
+        form={form} onChange={handleChange} onSubmit={handleSubmit} saving={saving}
+      />
+      <Families
+        visible={currentUser?.role === 'administrator' && (activeTab === 'all' || activeTab === 'members')}
+        members={members} loading={loading} onRefresh={() => { setLoading(true); loadMembers() }}
+        onOpenAccount={openAccount} onDelete={handleDelete}
+        accountMember={accountMember} accountEditable={accountEditable} setAccountEditable={setAccountEditable}
+        setAccountMember={setAccountMember} accountSaving={accountSaving} onSaveAccount={saveAccount}
+      />
+      <Directories
+        visible={activeTab === 'all' || activeTab === 'storage'} files={files} folders={folders}
+        currentFolder={currentFolder} setCurrentFolder={setCurrentFolder} filesLoading={filesLoading}
+        setFilesLoading={setFilesLoading} loadFiles={loadFiles} token={token} error={error}
+        selectedFiles={selectedFiles} setSelectedFiles={setSelectedFiles} uploading={uploading}
+        uploadProgress={uploadProgress} fileInputRef={fileInputRef} onUpload={handleFileUpload}
+        onCreateFolder={handleCreateFolder} onCreateNote={handleCreateNote} onOpenTextFile={openTextFile}
+        onUpdateNote={handleUpdateNote} onRenameFolder={handleRenameFolder} onRenameSubmit={submitRenameFolder}
+        onDeleteFolder={handleFolderDelete} onDeleteFile={handleFileDelete} formatFileSize={formatFileSize}
+        formatFileType={formatFileType} isVideoFile={isVideoFile}
+      />
+      {/* Storage UI is encapsulated in Directories. */}
     </AppLayout>
   )
 }
 
 export default App
+

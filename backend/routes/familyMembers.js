@@ -133,6 +133,18 @@ router.get('/:id', requireAdmin, (req, res) => {
 });
 
 // PUT /api/family-members/:id/account
+router.put('/:id', requireAdmin, (req, res) => {
+    const id = Number(req.params.id);
+    const { first_name, last_name, relationship, birth_date, contact_number } = req.body;
+    if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ message: 'Invalid family member ID.' });
+    if (!first_name || !last_name) return res.status(400).json({ message: 'First name and last name are required.' });
+    const result = db.prepare(`UPDATE family_members SET first_name = ?, last_name = ?, relationship = ?, birth_date = ?, contact_number = ? WHERE id = ?`)
+        .run(first_name.trim(), last_name.trim(), relationship?.trim() || null, birth_date || null, contact_number?.trim() || null, id);
+    if (!result.changes) return res.status(404).json({ message: 'Family member not found.' });
+    res.json(db.prepare('SELECT * FROM family_members WHERE id = ?').get(id));
+});
+
+// PUT /api/family-members/:id/account
 router.put('/:id/account', requireAdmin, (req, res) => {
     const id = Number(req.params.id);
     const { username, name, role } = req.body;

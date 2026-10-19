@@ -1312,14 +1312,21 @@ select:focus {
 }
 
 .app-tab-button:hover {
-  color: #1e293b;
-  background: #f8fafc;
+  color: #ffffff !important;
+  background: #3b82f6 !important;
+  border-bottom-color: #2563eb;
 }
 
 .app-tab-button.active {
-  color: #2563eb;
+  color: #ffffff !important;
   border-bottom-color: #2563eb;
-  background: rgba(37, 99, 235, 0.04);
+  background: #2563eb !important;
+  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.2);
+}
+
+.app-tab-button.active:hover {
+  color: #ffffff !important;
+  background: #1d4ed8 !important;
 }
 
 .tab-icon {
@@ -1337,8 +1344,13 @@ select:focus {
 }
 
 .tab-count-badge.active {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.app-tab-button:hover .tab-count-badge {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
 }
 
 /* Shell Content Container */
@@ -1399,7 +1411,7 @@ select:focus {
 }
 
 .account-modal {
-  width: min(100%, 560px);
+  width: min(100%, 900px);
   padding: 28px;
   background: #fff;
   border-radius: 18px;
@@ -1453,6 +1465,51 @@ select:focus {
   grid-template-columns: 1fr;
 }
 
+.download-link {
+  color: #2563eb;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.download-link:hover {
+  color: #1d4ed8;
+}
+
+.account-modal-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+}
+
+.account-modal-column {
+  min-width: 0;
+}
+
+.account-modal-column .form-section-label {
+  margin-top: 0;
+}
+
+@media (max-width: 700px) {
+  .account-modal-columns {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 640px) {
+  .file-upload-row button[type="submit"] {
+    width: 42px;
+    min-width: 42px;
+    padding: 8px;
+  }
+
+  .upload-button-label {
+    display: none;
+  }
+}
+
 .modal-actions {
   display: flex;
   justify-content: flex-end;
@@ -1487,7 +1544,46 @@ select:focus {
   }
 
   .app-header {
-    gap: 8px;
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "brand"
+      "user"
+      "menu";
+    gap: 10px;
+    padding: 10px 0 12px;
+    white-space: normal;
+  }
+
+  .app-header-left {
+    grid-area: brand;
+    width: 100%;
+    margin-top: 0;
+  }
+
+  .app-header-right {
+    grid-area: user;
+    width: 100%;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-top: 1px solid #e2e8f0;
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  .app-tabs-nav {
+    grid-area: menu;
+    width: 100%;
+  }
+
+  .app-tabs-container {
+    width: 100%;
+    gap: 4px;
+  }
+
+  .app-tab-button {
+    flex: 1 0 auto;
+    justify-content: center;
+    padding: 10px 8px;
+    font-size: 12px;
   }
 
   .app-brand {
@@ -1514,7 +1610,7 @@ select:focus {
   }
 
   .user-info {
-    display: none;
+    display: flex;
   }
 
   .sign-out-btn {

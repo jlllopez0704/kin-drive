@@ -1,6 +1,7 @@
 import React from 'react'
 import AppTabs from './AppTabs'
 
+import { Button } from "@/components/ui/button"
 export function AppHeader({
   currentUser,
   membersCount = 0,
@@ -67,7 +68,7 @@ export function AppHeader({
         </div>
 
         {/* {isHead && (
-          <button
+          <Button
             type="button"
             className={`admin-panel-toggle-btn ${showUserPanel ? 'active' : ''}`}
             onClick={onToggleUserPanel}
@@ -76,7 +77,7 @@ export function AppHeader({
             <span className="btn-icon">⚙️</span>
             <span className="btn-label">{showUserPanel ? 'Close Users' : 'Manage Users'}</span>
             {usersCount > 0 && <span className="counter-chip">{usersCount}</span>}
-          </button>
+          </Button>
         )} */}
 
         <div className="user-profile-widget">
@@ -90,7 +91,7 @@ export function AppHeader({
             <span className="user-handle">@{currentUser?.username}</span>
           </div>
 
-          <button
+          <Button
             type="button"
             onClick={onLogout}
             className="sign-out-btn"
@@ -98,7 +99,7 @@ export function AppHeader({
           >
             <span className="sign-out-icon">🚪</span>
             <span>Sign Out</span>
-          </button>
+          </Button>
         </div>
       </div>
     </header>
@@ -106,3 +107,4 @@ export function AppHeader({
 }
 
 export default AppHeader
+

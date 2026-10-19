@@ -1,4 +1,5 @@
 import React from 'react'
+import { Button } from "@/components/ui/button"
 
 export function AppTabs({
   tabs = [],
@@ -11,7 +12,7 @@ export function AppTabs({
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id
           return (
-            <button
+            <Button
               key={tab.id}
               type="button"
               className={`app-tab-button ${isActive ? 'active' : ''}`}
@@ -26,7 +27,7 @@ export function AppTabs({
                   {tab.count}
                 </span>
               )}
-            </button>
+            </Button>
           )
         })}
       </div>
@@ -35,3 +36,4 @@ export function AppTabs({
 }
 
 export default AppTabs
+

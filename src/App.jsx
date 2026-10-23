@@ -2,9 +2,9 @@
 import { useEffect, useState, useRef } from 'react'
 import AppLayout from './components/layouts/AppLayout'
 import { Button } from "@/components/ui/button"
-import Families from './pages/Families'
-import AddFamilyMember from './pages/AddFamilyMember'
-import Directories from './pages/Directories'
+import Families from './features/families/Families'
+import AddFamilyMember from './features/families/AddFamilyMember'
+import Directories from './features/directories/Directories'
 import './App.css'
 import { ChevronDown, FileText, FolderPlus, RefreshCw, Upload } from 'lucide-react'
 import { Label } from "@/components/ui/label"
@@ -98,6 +98,7 @@ function App() {
   const [fileTypeFilter, setFileTypeFilter] = useState('all')
   const [filePage, setFilePage] = useState(1)
   const [uploadProgress, setUploadProgress] = useState(null)
+  const [uploadConflicts, setUploadConflicts] = useState(null)
   const [showFolderForm, setShowFolderForm] = useState(false)
   const [folderName, setFolderName] = useState('')
   const [showStorageMenu, setShowStorageMenu] = useState(false)
@@ -188,9 +189,8 @@ function App() {
     }
   }
 
-  async function handleCreateFolder(event) {
-    event.preventDefault()
-    const name = folderName.trim()
+  async function handleCreateFolder(folderNameToCreate) {
+    const name = folderNameToCreate.trim()
     if (!name) return
 
     try {
@@ -221,17 +221,17 @@ function App() {
     }
   }
 
-  async function handleCreateNote(event) {
+  async function handleCreateNote(event, noteNameToCreate, noteContentToCreate, targetFolder = currentFolder) {
     event.preventDefault()
-    const name = noteName.trim()
+    const name = noteNameToCreate.trim()
     if (!name) return
     const fileName = name.toLowerCase().endsWith('.txt') ? name : `${name}.txt`
 
     try {
       setError('')
       const formData = new FormData()
-      formData.append('folder', currentFolder)
-      formData.append('files', new File([noteContent], fileName, { type: 'text/plain' }))
+      formData.append('folder', targetFolder)
+      formData.append('files', new File([noteContentToCreate], fileName, { type: 'text/plain' }))
       const response = await fetch('/api/files', {
         method: 'POST',
         headers: authHeaders,
@@ -241,12 +241,11 @@ function App() {
       if (response.status === 401) return handleLogout()
       if (!response.ok) throw new Error(data.message || 'Failed to create note.')
       setShowStorageMenu(false)
-      setShowNoteModal(false)
-      setNoteName('note.txt')
-      setNoteContent('')
-      await loadFiles(currentFolder)
+      await loadFiles(targetFolder)
+      return true
     } catch (err) {
       setError(err.message || 'Failed to create note.')
+      return false
     }
   }
 
@@ -333,8 +332,8 @@ function App() {
     }
   }
 
-  function handleFileUpload(event) {
-    event.preventDefault()
+  function handleFileUpload(event, conflictAction = null) {
+    event?.preventDefault()
     if (selectedFiles.length === 0) return
 
     setUploading(true)
@@ -344,6 +343,7 @@ function App() {
 
     const formData = new FormData()
     formData.append('folder', currentFolder)
+    if (conflictAction) formData.append('conflictAction', conflictAction)
     selectedFiles.forEach((file) => formData.append('files', file))
 
     const xhr = new XMLHttpRequest()
@@ -390,12 +390,17 @@ function App() {
       }
 
       if (xhr.status >= 200 && xhr.status < 300) {
+        setUploadConflicts(null)
         setSelectedFiles([])
         if (fileInputRef.current) {
           fileInputRef.current.value = ''
         }
         await loadFiles(currentFolder)
       } else {
+        if (xhr.status === 409 && Array.isArray(data.conflicts)) {
+          setUploadConflicts(data.conflicts)
+          return
+        }
         setError(data.message || `Upload failed with status ${xhr.status}`)
       }
     }
@@ -414,8 +419,6 @@ function App() {
   }
 
   async function handleFileDelete(file) {
-    if (!window.confirm(`Delete "${file.name}"?`)) return
-
     try {
       setError('')
       const response = await fetch(`/api/files/item?path=${encodeURIComponent(file.path)}`, {
@@ -434,8 +437,10 @@ function App() {
       }
 
       setFiles((previous) => previous.filter((item) => item.path !== file.path))
+      return true
     } catch (err) {
       setError(err.message || 'Failed to delete file.')
+      return false
     }
   }
 
@@ -614,8 +619,6 @@ function App() {
   }
 
   async function handleDelete(id) {
-    if (!window.confirm('Delete this family member?')) return
-
     try {
       setError('')
 
@@ -637,8 +640,10 @@ function App() {
       setMembers((previous) =>
         previous.filter((member) => member.id !== id)
       )
+      return true
     } catch (err) {
       setError(err.message || 'Failed to delete member.')
+      return false
     }
   }
 
@@ -907,6 +912,8 @@ function App() {
         setFilesLoading={setFilesLoading} loadFiles={loadFiles} token={token} error={error}
         selectedFiles={selectedFiles} setSelectedFiles={setSelectedFiles} uploading={uploading}
         uploadProgress={uploadProgress} fileInputRef={fileInputRef} onUpload={handleFileUpload}
+        uploadConflicts={uploadConflicts} onResolveUploadConflict={(action) => handleFileUpload(null, action)}
+        onCancelUploadConflict={() => setUploadConflicts(null)}
         onCreateFolder={handleCreateFolder} onCreateNote={handleCreateNote} onOpenTextFile={openTextFile}
         onUpdateNote={handleUpdateNote} onRenameFolder={handleRenameFolder} onRenameSubmit={submitRenameFolder}
         onDeleteFolder={handleFolderDelete} onDeleteFile={handleFileDelete} formatFileSize={formatFileSize}

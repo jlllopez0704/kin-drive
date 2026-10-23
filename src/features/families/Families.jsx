@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button"
+import { Modal } from "@/components/ui/modal";
 
 function Field({ label, value, disabled, onChange }) {
   return (
@@ -27,6 +28,7 @@ export default function Families({
   onSaveAccount,
 }) {
   const [originalAccount, setOriginalAccount] = useState(null);
+  const [memberToDelete, setMemberToDelete] = useState(null);
   useEffect(() => {
     if (accountMember) setOriginalAccount(accountMember);
   }, [accountMember?.id]);
@@ -108,7 +110,7 @@ export default function Families({
                       <Button
                         type="button"
                         className="delete-button"
-                        onClick={() => onDelete(member.id)}
+                        onClick={() => setMemberToDelete(member)}
                       >
                         Delete
                       </Button>
@@ -120,20 +122,41 @@ export default function Families({
           </div>
         )}
       </section>
-      {accountMember && (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onMouseDown={(event) =>
-            event.target === event.currentTarget && setAccountMember(null)
-          }
+      {memberToDelete && (
+        <Modal
+          open
+          onClose={() => setMemberToDelete(null)}
+          className="delete-confirmation-modal"
+          labelledBy="delete-member-title"
         >
-          <section
-            className="account-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="account-modal-title"
-          >
+          <h2 id="delete-member-title">Delete family member?</h2>
+          <p>
+            Delete {memberToDelete.first_name} {memberToDelete.last_name} and
+            their linked account?
+          </p>
+          <div className="modal-actions">
+            <Button
+              type="button"
+              className="secondary-button"
+              onClick={() => setMemberToDelete(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="delete-button"
+              onClick={async () => {
+                const deleted = await onDelete(memberToDelete.id);
+                if (deleted) setMemberToDelete(null);
+              }}
+            >
+              Delete
+            </Button>
+          </div>
+        </Modal>
+      )}
+      {accountMember && (
+        <Modal open onClose={() => setAccountMember(null)} labelledBy="account-modal-title">
             <div className="section-heading">
               <div>
                 <p className="eyebrow">FAMILY MEMBER ACCOUNT</p>
@@ -227,8 +250,7 @@ export default function Families({
                 </Button>
               </div>
             )}
-          </section>
-        </div>
+        </Modal>
       )}
     </>
   );

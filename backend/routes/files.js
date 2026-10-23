@@ -95,30 +95,8 @@ function resolveStorageFile(relativePath) {
     return resolvedPath;
 }
 
-const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-        const destination = resolveStorageDirectory(req.body.folder || '');
-        if (!destination) {
-            const error = new Error('The selected folder does not exist.');
-            error.statusCode = 400;
-            return cb(error);
-        }
-        cb(null, destination);
-    },
-    filename: (req, file, cb) => {
-        const safeName = path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_');
-        const ext = path.extname(safeName);
-        const base = path.basename(safeName, ext);
-        const destination = resolveStorageDirectory(req.body.folder || '');
-        const finalName = fs.existsSync(path.join(destination, safeName))
-            ? `${base}-${Date.now()}${ext}`
-            : safeName;
-        cb(null, finalName);
-    }
-});
-
 const upload = multer({
-    storage,
+    storage: multer.memoryStorage(),
     limits: {
         fileSize: 5 * 1024 * 1024 * 1024, // 5 GB
     }
@@ -280,7 +258,8 @@ router.post('/', (req, res) => {
         req.socket.setTimeout(0);
     }
 
-    upload.array('files')(req, res, (err) => {
+    const uploadFiles = upload.array('files');
+    uploadFiles(req, res, (err) => {
         if (err instanceof multer.MulterError) {
             return res.status(400).json({ message: `Upload error: ${err.message}` });
         } else if (err) {
@@ -290,6 +269,55 @@ router.post('/', (req, res) => {
         if (!req.files || req.files.length === 0) {
             return res.status(400).json({ message: 'No files provided in form field "files".' });
         }
+
+        const folder = req.body.folder || '';
+        const conflictAction = req.body.conflictAction;
+        const destination = resolveStorageDirectory(folder);
+        if (!destination) {
+            return res.status(400).json({ message: 'The selected folder does not exist.' });
+        }
+        req.files.forEach((file) => {
+            file.filename = path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_');
+            file.path = path.join(destination, file.filename);
+        });
+        const conflicts = req.files.filter((file) => {
+            const safeName = path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_');
+            return fs.existsSync(path.join(destination, safeName));
+        });
+        if (conflicts.length && !['replace', 'add'].includes(conflictAction)) {
+            return res.status(409).json({
+                message: 'Some files already exist.',
+                conflicts: conflicts.map((file) => req.body.folder ? `${req.body.folder}/${file.originalname}` : file.originalname)
+            });
+        }
+        if (conflictAction === 'replace') {
+            req.files.forEach((file) => {
+                const safeName = path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_');
+                const targetPath = path.join(resolveStorageDirectory(folder), safeName);
+                file.path = targetPath;
+                file.filename = safeName;
+            });
+        }
+        if (conflictAction === 'add') {
+            const reservedNames = new Set(req.files.map((file) => file.filename));
+            req.files.forEach((file) => {
+                const safeName = path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_');
+                const ext = path.extname(safeName);
+                const base = path.basename(safeName, ext);
+                let finalName = safeName;
+                let suffix = 1;
+                while (fs.existsSync(path.join(destination, finalName)) || reservedNames.has(finalName)) {
+                    finalName = `${base} (${suffix})${ext}`;
+                    suffix += 1;
+                }
+                const finalPath = path.join(destination, finalName);
+                file.path = finalPath;
+                file.filename = finalName;
+                reservedNames.add(finalName);
+            });
+        }
+
+        req.files.forEach((file) => fs.writeFileSync(file.path, file.buffer, { flag: 'w' }));
 
         res.status(201).json({
             message: 'Files uploaded successfully.',

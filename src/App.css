@@ -1422,6 +1422,45 @@ select:focus {
   width: min(100%, 900px);
 }
 
+.upload-conflict-modal {
+  width: min(100%, 520px);
+}
+
+.delete-confirmation-modal {
+  width: min(100%, 460px);
+}
+
+.delete-confirmation-modal h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.delete-confirmation-modal .modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.upload-conflict-modal h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.upload-conflict-modal ul {
+  max-height: 180px;
+  overflow: auto;
+  padding-left: 20px;
+}
+
+.upload-conflict-modal .modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
 .video-preview-modal .modal-actions {
   align-items: center;
   justify-content: space-between;
@@ -1475,6 +1514,21 @@ select:focus {
 
 .download-link:hover {
   color: #1d4ed8;
+}
+
+.bulk-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.bulk-file-actions > span {
+  margin-right: auto;
+  color: #475569;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .account-modal-columns {

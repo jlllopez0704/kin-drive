@@ -6,11 +6,39 @@ KinDrive is a family organizer and shared file-storage app. The frontend uses Re
 
 Use Node.js 20 or newer. Install and run the backend and frontend in separate terminals:
 
-```sh
-cd backend
-npm install
-npm run dev
-```
+2. Install dependencies:
+   ```bash
+   npm install
+   ```
+
+3. Configure the first administrator before starting a fresh installation:
+   ```bash
+   cp .env.example .env
+   ```
+   Set `ADMIN_USERNAME`, `ADMIN_NAME`, and a unique `ADMIN_PASSWORD` of at least 12 characters in `backend/.env`. The first administrator is created from these values only when the database contains no users. Existing databases are left unchanged. Keep `.env` private; it is ignored by Git.
+
+4. Start the backend server:
+   - **Development mode** (auto-reloads on file changes):
+     ```bash
+     npm run dev
+     ```
+   - **Production / standard mode**:
+     ```bash
+     npm start
+     ```
+
+5. The backend will be available at:
+   - Base URL: `http://localhost:3001`
+   - Health check: `http://localhost:3001/api/health`
+
+> **Note:** The SQLite database is automatically created in `backend/data/homenest.db` upon starting the server. If you need to manually initialize or reset the schema, you can run:
+> ```bash
+> npm run db:init
+> ```
+
+---
+
+### 2. Run the Frontend
 
 ```sh
 npm install

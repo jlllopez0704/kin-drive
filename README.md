@@ -51,7 +51,13 @@ The backend runs an Express server on port `3001` with an SQLite database.
    npm install
    ```
 
-3. Start the backend server:
+3. Configure the first administrator before starting a fresh installation:
+   ```bash
+   cp .env.example .env
+   ```
+   Set `ADMIN_USERNAME`, `ADMIN_NAME`, and a unique `ADMIN_PASSWORD` of at least 12 characters in `backend/.env`. The first administrator is created from these values only when the database contains no users. Existing databases are left unchanged. Keep `.env` private; it is ignored by Git.
+
+4. Start the backend server:
    - **Development mode** (auto-reloads on file changes):
      ```bash
      npm run dev
@@ -61,7 +67,7 @@ The backend runs an Express server on port `3001` with an SQLite database.
      npm start
      ```
 
-4. The backend will be available at:
+5. The backend will be available at:
    - Base URL: `http://localhost:3001`
    - Health check: `http://localhost:3001/api/health`
 

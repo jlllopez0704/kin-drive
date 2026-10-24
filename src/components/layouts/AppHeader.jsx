@@ -1,4 +1,3 @@
-import React from 'react'
 import AppTabs from './AppTabs'
 
 import { Button } from "@/components/ui/button"
@@ -8,8 +7,6 @@ export function AppHeader({
   filesCount = 0,
   usersCount = 0,
   onLogout,
-  // showUserPanel,
-  onToggleUserPanel,
   tabs,
   activeTab,
   onTabChange,
@@ -50,7 +47,7 @@ export function AppHeader({
 
       <div className="app-header-right">
         <div className="header-stats-pill">
-          <div className="stat-item" title="Total family members">
+          <div className="stat-item" title={`${membersCount} family members and ${usersCount} linked accounts`}>
             <span className="stat-icon">👨‍👩‍👧‍👦</span>
             <div className="stat-meta">
               <strong>{membersCount}</strong>
@@ -66,19 +63,6 @@ export function AppHeader({
             </div>
           </div>
         </div>
-
-        {/* {isHead && (
-          <Button
-            type="button"
-            className={`admin-panel-toggle-btn ${showUserPanel ? 'active' : ''}`}
-            onClick={onToggleUserPanel}
-            title="Toggle user management panel"
-          >
-            <span className="btn-icon">⚙️</span>
-            <span className="btn-label">{showUserPanel ? 'Close Users' : 'Manage Users'}</span>
-            {usersCount > 0 && <span className="counter-chip">{usersCount}</span>}
-          </Button>
-        )} */}
 
         <div className="user-profile-widget">
           <div className="user-avatar-circle">

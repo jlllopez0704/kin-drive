@@ -33,7 +33,7 @@ const basicAuth = require('./middleware/auth');
 // Auth API (login is public, /me is protected)
 const authRouter = require('./routes/auth');
 app.use('/api/auth', (req, res, next) => {
-    if (req.path === '/login') {
+    if (req.path === '/login' || req.path === '/refresh' || req.path === '/logout') {
         return next();
     }
     return basicAuth(req, res, next);
@@ -56,7 +56,10 @@ app.use(
 // File storage API (protected)
 app.use(
     '/api/files',
-    basicAuth,
+    (req, res, next) => {
+        if (req.method === 'GET' && req.path.startsWith('/download/')) return next();
+        return basicAuth(req, res, next);
+    },
     require('./routes/files')
 );
 

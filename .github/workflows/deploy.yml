@@ -1,0 +1,43 @@
+
+name: Deploy Kin Drive
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kin-drive-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, linux, x64]
+    environment: production
+
+    steps:
+      - name: Deploy latest main branch
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cd /home/jlllopez/kin-drive
+
+          echo "Fetching latest production code..."
+          git fetch origin main
+          git merge --ff-only origin/main
+
+          echo "Installing dependencies..."
+          npm ci
+
+          echo "Building application..."
+          npm run build
+
+          echo "Restarting Kin Drive..."
+          pm2 reload kin-drive --update-env
+
+          echo "Deployment completed."

@@ -6,27 +6,15 @@ import Families from './features/families/Families'
 import AddFamilyMember from './features/families/AddFamilyMember'
 import Directories from './features/directories/Directories'
 import './App.css'
-import { ChevronDown, FileText, FolderPlus, RefreshCw, Upload } from 'lucide-react'
-import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
-
-const emptyForm = {
-  first_name: '',
-  last_name: '',
-  relationship: '',
-  birth_date: '',
-  contact_number: '',
-  username: '',
-  password: '',
-  role: 'standard',
-}
-
-const emptyUserForm = {
-  username: '',
-  password: '',
-  name: '',
-  role: 'standard',
-}
+import { Input } from "@/components/ui/input"
+import { useAuth } from '@/features/auth/useAuth'
+import { ensureAccessToken, getAccessToken } from '@/lib/apiClient'
+import { directoriesApi } from '@/features/directories/api'
+import { familiesApi } from '@/features/families/api'
+import { usersApi } from '@/features/users/api'
+import { useDirectoriesState } from '@/features/directories/useDirectoriesState'
+import { emptyForm, useFamiliesState } from '@/features/families/useFamiliesState'
+import { useUsersState } from '@/features/users/useUsersState'
 
 function formatFileSize(bytes) {
   if (bytes < 1024) return `${bytes} B`
@@ -48,84 +36,47 @@ function isVideoFile(file) {
   return ['MP4', 'WEBM', 'OGG', 'MOV', 'M4V', 'AVI'].includes(formatFileType(file))
 }
 
-function formatSpeed(bytesPerSecond) {
-  if (!bytesPerSecond || bytesPerSecond <= 0) return '0 KB/s'
-  const kb = bytesPerSecond / 1024
-  if (kb < 1024) return `${kb.toFixed(1)} KB/s`
-  const mb = kb / 1024
-  return `${mb.toFixed(2)} MB/s`
-}
-
 function App() {
-  const [token, setToken] = useState(() => localStorage.getItem('kindrive_token') || localStorage.getItem('famden_token') || localStorage.getItem('homenest_token') || '')
-  const [currentUser, setCurrentUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem('kindrive_user') || localStorage.getItem('famden_user') || localStorage.getItem('homenest_user')
-      return saved ? JSON.parse(saved) : null
-    } catch {
-      return null
-    }
-  })
+  const { token, user: currentUser, ready: authReady, login, logout } = useAuth()
   const [loginForm, setLoginForm] = useState({ username: '', password: '' })
   const [loginLoading, setLoginLoading] = useState(false)
   const [loginError, setLoginError] = useState('')
 
-  const [members, setMembers] = useState([])
-  const [form, setForm] = useState(emptyForm)
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
+  const { members, setMembers, form, setForm, loading, setLoading, saving, setSaving,
+    accountMember, setAccountMember, accountEditable, setAccountEditable, accountSaving, setAccountSaving } = useFamiliesState()
   const [error, setError] = useState('')
 
-  // User management (admin)
-  const [users, setUsers] = useState([])
-  const [usersLoading, setUsersLoading] = useState(false)
-  const [userForm, setUserForm] = useState(emptyUserForm)
-  const [creatingUser, setCreatingUser] = useState(false)
-  const [userSuccessMessage, setUserSuccessMessage] = useState('')
-  const [accountMember, setAccountMember] = useState(null)
-  const [accountEditable, setAccountEditable] = useState(false)
-  const [accountSaving, setAccountSaving] = useState(false)
-  // const [showUserPanel, setShowUserPanel] = useState(false)
-
-  const [files, setFiles] = useState([])
-  const [folders, setFolders] = useState([])
-  const [currentFolder, setCurrentFolder] = useState('')
-  const [filesLoading, setFilesLoading] = useState(true)
-  const [uploading, setUploading] = useState(false)
-  const [selectedFiles, setSelectedFiles] = useState([])
-  const [previewFile, setPreviewFile] = useState(null)
-  const [fileSearch, setFileSearch] = useState('')
-  const [fileTypeFilter, setFileTypeFilter] = useState('all')
-  const [filePage, setFilePage] = useState(1)
-  const [uploadProgress, setUploadProgress] = useState(null)
-  const [uploadConflicts, setUploadConflicts] = useState(null)
-  const [showFolderForm, setShowFolderForm] = useState(false)
-  const [folderName, setFolderName] = useState('')
-  const [showStorageMenu, setShowStorageMenu] = useState(false)
-  const [showNoteModal, setShowNoteModal] = useState(false)
-  const [noteName, setNoteName] = useState('note.txt')
-  const [noteContent, setNoteContent] = useState('')
-  const [noteFile, setNoteFile] = useState(null)
-  const [noteEditing, setNoteEditing] = useState(false)
-  const [noteSaving, setNoteSaving] = useState(false)
-  const [folderMenu, setFolderMenu] = useState(null)
-  const [renameFolder, setRenameFolder] = useState(null)
-  const [renameName, setRenameName] = useState('')
-  const [renaming, setRenaming] = useState(false)
+  const { users, setUsers, setUsersLoading, userSuccessMessage, setUserSuccessMessage } = useUsersState()
+  const { files, setFiles, folders, setFolders, currentFolder, setCurrentFolder,
+    filesLoading, setFilesLoading, uploading, setUploading, selectedFiles, setSelectedFiles,
+    fileSearch, setFileSearch, filePage, setFilePage, pagination: filePagination, setPagination: setFilePagination,
+    uploadProgress, setUploadProgress, uploadConflicts, setUploadConflicts,
+    setNoteName, noteContent, setNoteContent, noteFile, setNoteFile,
+    noteEditing, setNoteEditing, noteSaving, setNoteSaving, showNoteModal, setShowNoteModal,
+    setFolderMenu } = useDirectoriesState()
   const fileInputRef = useRef(null)
+  const fileSearchTimerRef = useRef(null)
 
   const [activeTab, setActiveTab] = useState('all')
 
+  useEffect(() => {
+    const clearExpiredSessionData = () => {
+      setMembers([])
+      setUsers([])
+      setFiles([])
+      setFolders([])
+      setCurrentFolder('')
+      setLoading(false)
+      setFilesLoading(false)
+    }
+    window.addEventListener('kindrive:auth-expired', clearExpiredSessionData)
+    return () => window.removeEventListener('kindrive:auth-expired', clearExpiredSessionData)
+  }, [setMembers, setUsers, setFiles, setFolders, setCurrentFolder, setLoading, setFilesLoading])
+
   function handleLogout() {
-    localStorage.removeItem('kindrive_token')
-    localStorage.removeItem('kindrive_user')
-    localStorage.removeItem('famden_token')
-    localStorage.removeItem('famden_user')
-    localStorage.removeItem('homenest_token')
-    localStorage.removeItem('homenest_user')
-    setToken('')
-    setCurrentUser(null)
+    void logout()
     setMembers([])
+    setUsers([])
     setFiles([])
     setFolders([])
     setCurrentFolder('')
@@ -135,23 +86,11 @@ function App() {
     e.preventDefault()
     setLoginError('')
     setLoginLoading(true)
+    setLoading(true)
+    setFilesLoading(true)
 
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(loginForm),
-      })
-      const data = await res.json()
-
-      if (!res.ok) {
-        throw new Error(data.message || 'Login failed')
-      }
-
-      setToken(data.token)
-      setCurrentUser(data.user)
-      localStorage.setItem('kindrive_token', data.token)
-      localStorage.setItem('kindrive_user', JSON.stringify(data.user))
+      await login(loginForm)
       setLoginForm({ username: '', password: '' })
     } catch (err) {
       setLoginError(err.message)
@@ -160,27 +99,14 @@ function App() {
     }
   }
 
-  const authHeaders = {
-    Authorization: token ? `Basic ${token}` : '',
-  }
-
-  async function loadFiles(folderPath = currentFolder) {
+  async function loadFiles(folderPath = currentFolder, page = filePage, search = fileSearch) {
     if (!token) return
     try {
-      const response = await fetch(`/api/files/browse?folder=${encodeURIComponent(folderPath)}`, {
-        headers: authHeaders,
-      })
-      if (response.status === 401) {
-        handleLogout()
-        return
-      }
-      if (!response.ok) {
-        const data = await response.json()
-        throw new Error(data.message || 'Failed to load storage.')
-      }
-      const data = await response.json()
+      const data = await directoriesApi.browse(folderPath, page, search)
       setFiles(data.files)
       setFolders(data.folders)
+      setFilePagination(data.pagination)
+      setFilePage(data.pagination.page)
     } catch (err) {
       console.error(err)
       setError(err.message || 'Failed to load storage.')
@@ -195,26 +121,8 @@ function App() {
 
     try {
       setError('')
-      const response = await fetch('/api/files/folders', {
-        method: 'POST',
-        headers: {
-          ...authHeaders,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ name, parent: currentFolder }),
-      })
-      const data = await response.json()
+      await directoriesApi.createFolder(name, currentFolder)
 
-      if (response.status === 401) {
-        handleLogout()
-        return
-      }
-      if (!response.ok) {
-        throw new Error(data.message || 'Failed to create folder.')
-      }
-
-      setFolderName('')
-      setShowFolderForm(false)
       await loadFiles(currentFolder)
     } catch (err) {
       setError(err.message || 'Failed to create folder.')
@@ -232,15 +140,7 @@ function App() {
       const formData = new FormData()
       formData.append('folder', targetFolder)
       formData.append('files', new File([noteContentToCreate], fileName, { type: 'text/plain' }))
-      const response = await fetch('/api/files', {
-        method: 'POST',
-        headers: authHeaders,
-        body: formData,
-      })
-      const data = await response.json()
-      if (response.status === 401) return handleLogout()
-      if (!response.ok) throw new Error(data.message || 'Failed to create note.')
-      setShowStorageMenu(false)
+      await directoriesApi.createNote(formData)
       await loadFiles(targetFolder)
       return true
     } catch (err) {
@@ -251,7 +151,7 @@ function App() {
 
   async function openTextFile(file) {
     try {
-      const response = await fetch(`${file.url}&token=${encodeURIComponent(token)}`)
+      const response = await directoriesApi.readText(file.url)
       if (!response.ok) throw new Error('Failed to open text file.')
       setNoteFile(file)
       setNoteName(file.name)
@@ -268,14 +168,7 @@ function App() {
     if (!noteFile) return
     setNoteSaving(true)
     try {
-      const response = await fetch('/api/files/item', {
-        method: 'PATCH',
-        headers: { ...authHeaders, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: noteFile.path, content: noteContent }),
-      })
-      const data = await response.json()
-      if (response.status === 401) return handleLogout()
-      if (!response.ok) throw new Error(data.message || 'Failed to update note.')
+      await directoriesApi.updateText(noteFile.path, noteContent)
       setNoteEditing(false)
       setShowNoteModal(false)
       await loadFiles(currentFolder)
@@ -286,45 +179,10 @@ function App() {
     }
   }
 
-  async function handleRenameFolder(folder) {
-    setFolderMenu(null)
-    setRenameFolder(folder)
-    setRenameName(folder.name)
-  }
-
-  async function submitRenameFolder(event) {
-    event.preventDefault()
-    const name = renameName.trim()
-    if (!renameFolder || !name || name === renameFolder.name) return
-    setRenaming(true)
-    try {
-      const response = await fetch('/api/files/folders', {
-        method: 'PATCH',
-        headers: { ...authHeaders, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ folder: renameFolder.path, name }),
-      })
-      const data = await response.json()
-      if (response.status === 401) return handleLogout()
-      if (!response.ok) throw new Error(data.message || 'Failed to rename folder.')
-      setRenameFolder(null)
-      await loadFiles(currentFolder)
-    } catch (err) {
-      setError(err.message || 'Failed to rename folder.')
-    } finally {
-      setRenaming(false)
-    }
-  }
-
   async function handleFolderDelete(folder) {
     if (!window.confirm(`Delete folder "${folder.name}" and all of its contents?`)) return
     try {
-      const response = await fetch(`/api/files/folders?path=${encodeURIComponent(folder.path)}`, {
-        method: 'DELETE',
-        headers: authHeaders,
-      })
-      const data = await response.json()
-      if (response.status === 401) return handleLogout()
-      if (!response.ok) throw new Error(data.message || 'Failed to delete folder.')
+      await directoriesApi.deleteFolder(folder.path)
       setFolderMenu(null)
       await loadFiles(currentFolder)
     } catch (err) {
@@ -332,9 +190,16 @@ function App() {
     }
   }
 
-  function handleFileUpload(event, conflictAction = null) {
+  async function handleFileUpload(event, conflictAction = null) {
     event?.preventDefault()
     if (selectedFiles.length === 0) return
+
+    try {
+      await ensureAccessToken()
+    } catch (err) {
+      setError(err.message || 'Your session expired. Sign in again to upload files.')
+      return
+    }
 
     setUploading(true)
     setError('')
@@ -412,31 +277,15 @@ function App() {
     }
 
     xhr.open('POST', '/api/files')
-    if (token) {
-      xhr.setRequestHeader('Authorization', `Basic ${token}`)
-    }
+    xhr.setRequestHeader('Authorization', `Bearer ${getAccessToken()}`)
     xhr.send(formData)
   }
 
   async function handleFileDelete(file) {
     try {
       setError('')
-      const response = await fetch(`/api/files/item?path=${encodeURIComponent(file.path)}`, {
-        method: 'DELETE',
-        headers: authHeaders,
-      })
-
-      if (response.status === 401) {
-        handleLogout()
-        return
-      }
-
-      const data = await response.json()
-      if (!response.ok) {
-        throw new Error(data.message || 'Failed to delete file.')
-      }
-
-      setFiles((previous) => previous.filter((item) => item.path !== file.path))
+      await directoriesApi.deleteFile(file.path)
+      await loadFiles(currentFolder, filePage, fileSearch)
       return true
     } catch (err) {
       setError(err.message || 'Failed to delete file.')
@@ -448,79 +297,11 @@ function App() {
     if (!token) return
     setUsersLoading(true)
     try {
-      const response = await fetch('/api/users', {
-        headers: authHeaders,
-      })
-      if (response.status === 401) {
-        handleLogout()
-        return
-      }
-      if (response.ok) {
-        setUsers(await response.json())
-      }
+      setUsers(await usersApi.list())
     } catch (err) {
       console.error('Failed to load users:', err)
     } finally {
       setUsersLoading(false)
-    }
-  }
-
-  async function handleCreateUser(e) {
-    e.preventDefault()
-    setError('')
-    setUserSuccessMessage('')
-    setCreatingUser(true)
-
-    try {
-      const response = await fetch('/api/users', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...authHeaders,
-        },
-        body: JSON.stringify(userForm),
-      })
-
-      const data = await response.json()
-      if (response.status === 401) {
-        handleLogout()
-        return
-      }
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Failed to create user.')
-      }
-
-      setUserSuccessMessage(`User "${data.user.username}" created successfully!`)
-      setUserForm(emptyUserForm)
-      await loadUsers()
-    } catch (err) {
-      setError(err.message || 'Failed to create user.')
-    } finally {
-      setCreatingUser(false)
-    }
-  }
-
-  async function handleDeleteUser(userId) {
-    if (!window.confirm('Delete this user?')) return
-    setError('')
-    try {
-      const response = await fetch(`/api/users/${userId}`, {
-        method: 'DELETE',
-        headers: authHeaders,
-      })
-      const data = await response.json()
-      if (response.status === 401) {
-        handleLogout()
-        return
-      }
-      if (!response.ok) {
-        throw new Error(data.message || 'Failed to delete user.')
-      }
-      await loadUsers()
-      await loadMembers()
-    } catch (err) {
-      setError(err.message || 'Failed to delete user.')
     }
   }
 
@@ -529,20 +310,7 @@ function App() {
     try {
       setError('')
 
-      const response = await fetch('/api/family-members', {
-        headers: authHeaders,
-      })
-
-      if (response.status === 401) {
-        handleLogout()
-        return
-      }
-
-      if (!response.ok) {
-        throw new Error('Failed to load family members.')
-      }
-
-      setMembers(await response.json())
+      setMembers(await familiesApi.list())
     } catch (err) {
       setError(err.message || 'Cannot connect to KinDrive API.')
     } finally {
@@ -551,15 +319,15 @@ function App() {
   }
 
   useEffect(() => {
-    if (token) {
+    if (!token) return undefined
+    const timer = window.setTimeout(() => {
       if (currentUser?.role === 'administrator') loadMembers()
       loadFiles()
       loadUsers()
-    } else {
-      setLoading(false)
-      setFilesLoading(false)
-      setUsers([])
-    }
+    }, 0)
+    return () => window.clearTimeout(timer)
+    // These loaders intentionally run only when the authenticated user changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, currentUser?.role])
 
   function handleChange(event) {
@@ -578,13 +346,7 @@ function App() {
     setUserSuccessMessage('')
 
     try {
-      const response = await fetch('/api/family-members', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...authHeaders,
-        },
-        body: JSON.stringify({
+      const data = await familiesApi.create({
           first_name: form.first_name,
           last_name: form.last_name,
           relationship: form.relationship || null,
@@ -593,19 +355,7 @@ function App() {
           username: form.username,
           password: form.password,
           role: form.role,
-        }),
       })
-
-      if (response.status === 401) {
-        handleLogout()
-        return
-      }
-
-      const data = await response.json()
-
-      if (!response.ok) {
-        throw new Error(data?.message || 'Failed to add family member.')
-      }
 
       setUserSuccessMessage(`Family member "${data.first_name} ${data.last_name}" added with account @${data.user_username}.`)
       setForm(emptyForm)
@@ -622,20 +372,7 @@ function App() {
     try {
       setError('')
 
-      const response = await fetch(`/api/family-members/${id}`, {
-        method: 'DELETE',
-        headers: authHeaders,
-      })
-
-      if (response.status === 401) {
-        handleLogout()
-        return
-      }
-
-      if (!response.ok) {
-        const data = await response.json()
-        throw new Error(data.message || 'Failed to delete member.')
-      }
+      await familiesApi.delete(id)
 
       setMembers((previous) =>
         previous.filter((member) => member.id !== id)
@@ -661,35 +398,18 @@ function App() {
     setAccountSaving(true)
     setError('')
     try {
-      const memberResponse = await fetch(`/api/family-members/${accountMember.id}`, {
-        method: 'PUT',
-        headers: { ...authHeaders, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const memberData = await familiesApi.update(accountMember.id, {
           first_name: accountMember.first_name,
           last_name: accountMember.last_name,
           relationship: accountMember.relationship,
           birth_date: accountMember.birth_date,
           contact_number: accountMember.contact_number,
-        }),
       })
-      const memberData = await memberResponse.json()
-      if (memberResponse.status === 401) { handleLogout(); return }
-      if (!memberResponse.ok) throw new Error(memberData.message || 'Failed to update family member.')
-      const response = await fetch(`/api/family-members/${accountMember.id}/account`, {
-        method: 'PUT',
-        headers: { ...authHeaders, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const data = await familiesApi.updateAccount(accountMember.id, {
           username: accountMember.account_username,
           name: accountMember.account_name,
           role: accountMember.account_role,
-        }),
       })
-      const data = await response.json()
-      if (response.status === 401) {
-        handleLogout()
-        return
-      }
-      if (!response.ok) throw new Error(data.message || 'Failed to update account.')
       setMembers((previous) => previous.map((member) => member.id === accountMember.id
         ? { ...memberData, user_username: data.username, user_name: data.name, user_role: data.role }
         : member))
@@ -701,6 +421,40 @@ function App() {
       setAccountSaving(false)
     }
   }
+
+  async function resetAccountPassword() {
+    if (!accountMember) return
+    setAccountSaving(true)
+    setError('')
+    try {
+      await familiesApi.resetPassword(accountMember.id)
+      setUserSuccessMessage('Password reset to lopez1234.')
+    } catch (err) {
+      setError(err.message || 'Failed to reset password.')
+    } finally {
+      setAccountSaving(false)
+    }
+  }
+
+  function handleFileSearch(search) {
+    setFileSearch(search)
+    setFilePage(1)
+    window.clearTimeout(fileSearchTimerRef.current)
+    fileSearchTimerRef.current = window.setTimeout(() => loadFiles(currentFolder, 1, search), 250)
+  }
+
+  function handleFilePageChange(page) {
+    setFilePage(page)
+    setFilesLoading(true)
+    void loadFiles(currentFolder, page, fileSearch)
+  }
+
+  async function getDownloadUrl(path) {
+    const ticket = await directoriesApi.downloadTicket(path)
+    return ticket.url
+  }
+
+  if (!authReady) return <main className="app"><p>Restoring your session…</p></main>
 
   if (!token) {
     return (
@@ -715,7 +469,7 @@ function App() {
           <form onSubmit={handleLogin} className="login-form">
             <label>
               Username
-              <input
+              <Input
                 type="text"
                 value={loginForm.username}
                 onChange={(e) => setLoginForm((prev) => ({ ...prev, username: e.target.value }))}
@@ -727,7 +481,7 @@ function App() {
 
             <label>
               Password
-              <input
+              <Input
                 type="password"
                 value={loginForm.password}
                 onChange={(e) => setLoginForm((prev) => ({ ...prev, password: e.target.value }))}
@@ -750,150 +504,22 @@ function App() {
       { id: 'members', label: 'Family Members', icon: '👨‍👩‍👧‍👦', count: members.length },
       { id: 'add-member', label: 'Add Member', icon: '➕' },
     ] : []),
-    { id: 'storage', label: 'Storage', icon: '📁', count: files.length },
+    { id: 'storage', label: 'Storage', icon: '📁', count: filePagination.total },
   ]
-
-  const fileTypes = [...new Set(files.map((file) => formatFileType(file)))].sort()
-  const matchingFiles = files.filter((file) => {
-    const matchesName = file.name.toLowerCase().includes(fileSearch.toLowerCase())
-    const matchesType = fileTypeFilter === 'all' || formatFileType(file) === fileTypeFilter
-    return matchesName && matchesType
-  })
-  const filesPerPage = 10
-  const totalFilePages = Math.max(1, Math.ceil(matchingFiles.length / filesPerPage))
-  const visibleFiles = matchingFiles.slice((filePage - 1) * filesPerPage, filePage * filesPerPage)
 
   return (
     <AppLayout
       currentUser={currentUser}
       membersCount={members.length}
-      filesCount={files.length}
+      filesCount={filePagination.total}
       usersCount={users.length}
       onLogout={handleLogout}
-      // showUserPanel={showUserPanel}
-      // onToggleUserPanel={() => setShowUserPanel((prev) => !prev)}
       tabs={tabs}
       activeTab={activeTab}
       onTabChange={setActiveTab}
     >
       {error && <div className="error-message">{error}</div>}
       {userSuccessMessage && <div className="success-message">{userSuccessMessage}</div>}
-
-      {/* Admin User Management Section */}
-      {/* {currentUser?.role === 'administrator' && showUserPanel && (
-        <section className="panel user-management-panel">
-          <div className="section-heading">
-            <h2>User Management (Admin)</h2>
-            <Button
-              type="button"
-              className="secondary-button"
-              onClick={loadUsers}
-              disabled={usersLoading}
-            >
-              Refresh Users
-            </Button>
-          </div>
-
-          <form onSubmit={handleCreateUser} className="create-user-form">
-            <div className="form-grid">
-              <label>
-                Username *
-                <input
-                  name="username"
-                  value={userForm.username}
-                  onChange={(e) => setUserForm((prev) => ({ ...prev, username: e.target.value }))}
-                  required
-                  placeholder="e.g. maria"
-                />
-              </label>
-
-              <label>
-                Password *
-                <input
-                  type="password"
-                  name="password"
-                  value={userForm.password}
-                  onChange={(e) => setUserForm((prev) => ({ ...prev, password: e.target.value }))}
-                  required
-                  placeholder="Min 4 chars"
-                />
-              </label>
-
-              <label>
-                Full / Display Name
-                <input
-                  name="name"
-                  value={userForm.name}
-                  onChange={(e) => setUserForm((prev) => ({ ...prev, name: e.target.value }))}
-                  placeholder="e.g. Maria Clara"
-                />
-              </label>
-
-              <label>
-                Role
-                <select
-                  name="role"
-                  value={userForm.role}
-                  onChange={(e) => setUserForm((prev) => ({ ...prev, role: e.target.value }))}
-                >
-                  <option value="standard">Standard (Family Member)</option>
-                  <option value="administrator">Administrator (Family Head)</option>
-                </select>
-              </label>
-            </div>
-
-            <Button type="submit" disabled={creatingUser} className="primary-button">
-              {creatingUser ? 'Creating...' : '+ Create New User'}
-            </Button>
-          </form>
-
-          <div className="users-list-wrapper">
-            <h3>Existing Users ({users.length})</h3>
-            {usersLoading ? (
-              <p className="empty-state">Loading users...</p>
-            ) : (
-              <div className="table-wrapper">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Username</th>
-                      <th>Display Name</th>
-                      <th>Role</th>
-                      <th>Created</th>
-                      <th>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {users.map((u) => (
-                      <tr key={u.id}>
-                        <td><strong>{u.username}</strong></td>
-                        <td>{u.name || '—'}</td>
-                        <td>
-                          <span className={`role-badge ${u.role}`}>
-                            {u.role}
-                          </span>
-                        </td>
-                        <td>{new Date(u.created_at).toLocaleDateString()}</td>
-                        <td>
-                          {u.id !== currentUser.id && (
-                            <Button
-                              type="button"
-                              className="delete-button"
-                              onClick={() => handleDeleteUser(u.id)}
-                            >
-                              Delete
-                            </Button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </section>
-      )} */}
 
       <AddFamilyMember
         visible={currentUser?.role === 'administrator' && (activeTab === 'all' || activeTab === 'add-member')}
@@ -905,17 +531,26 @@ function App() {
         onOpenAccount={openAccount} onDelete={handleDelete}
         accountMember={accountMember} accountEditable={accountEditable} setAccountEditable={setAccountEditable}
         setAccountMember={setAccountMember} accountSaving={accountSaving} onSaveAccount={saveAccount}
+        onResetPassword={resetAccountPassword}
       />
       <Directories
+        key={currentFolder}
         visible={activeTab === 'all' || activeTab === 'storage'} files={files} folders={folders}
         currentFolder={currentFolder} setCurrentFolder={setCurrentFolder} filesLoading={filesLoading}
-        setFilesLoading={setFilesLoading} loadFiles={loadFiles} token={token} error={error}
+        setFilesLoading={setFilesLoading} loadFiles={loadFiles} error={error}
+        pagination={filePagination} page={filePage} search={fileSearch}
+        onSearchChange={handleFileSearch} onPageChange={handleFilePageChange}
+        onGetDownloadUrl={getDownloadUrl}
+        showNoteModal={showNoteModal} textFile={noteFile} textContent={noteContent}
+        setTextContent={setNoteContent} isTextEditing={noteEditing} setTextEditing={setNoteEditing}
+        isTextSaving={noteSaving} onUpdateNote={handleUpdateNote}
+        onCloseTextFile={() => setShowNoteModal(false)}
         selectedFiles={selectedFiles} setSelectedFiles={setSelectedFiles} uploading={uploading}
         uploadProgress={uploadProgress} fileInputRef={fileInputRef} onUpload={handleFileUpload}
         uploadConflicts={uploadConflicts} onResolveUploadConflict={(action) => handleFileUpload(null, action)}
         onCancelUploadConflict={() => setUploadConflicts(null)}
         onCreateFolder={handleCreateFolder} onCreateNote={handleCreateNote} onOpenTextFile={openTextFile}
-        onUpdateNote={handleUpdateNote} onRenameFolder={handleRenameFolder} onRenameSubmit={submitRenameFolder}
+        onUpdateNote={handleUpdateNote}
         onDeleteFolder={handleFolderDelete} onDeleteFile={handleFileDelete} formatFileSize={formatFileSize}
         formatFileType={formatFileType} isVideoFile={isVideoFile}
       />

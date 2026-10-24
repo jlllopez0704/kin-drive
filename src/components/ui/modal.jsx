@@ -7,6 +7,8 @@ export function Modal({
   className = "",
   labelledBy,
   closeOnBackdrop = true,
+  width,
+  height,
 }) {
   useEffect(() => {
     if (!open || !onClose) return undefined;
@@ -29,6 +31,7 @@ export function Modal({
     >
       <div
         className={`account-modal ${className}`.trim()}
+        style={{ ...(width !== undefined ? { width } : {}), ...(height !== undefined ? { height } : {}) }}
         role="dialog"
         aria-modal="true"
         aria-labelledby={labelledBy}

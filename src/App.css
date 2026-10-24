@@ -143,6 +143,17 @@ button:hover:not(:disabled) {
   background: #1d4ed8;
 }
 
+button.button-warning {
+  color: #a16207;
+  background: #fff;
+  border: 1px solid #eab308;
+}
+
+button.button-warning:hover:not(:disabled) {
+  color: #854d0e;
+  background: #fef9c3;
+}
+
 .section-heading {
   display: flex;
   justify-content: space-between;
@@ -1423,7 +1434,7 @@ select:focus {
 }
 
 .upload-conflict-modal {
-  width: min(100%, 520px);
+  width: min(100%, 550px);
 }
 
 .delete-confirmation-modal {
@@ -1448,7 +1459,7 @@ select:focus {
 }
 
 .upload-conflict-modal ul {
-  max-height: 180px;
+  max-height: 70%;
   overflow: auto;
   padding-left: 20px;
 }
@@ -1459,6 +1470,19 @@ select:focus {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 20px;
+}
+
+.file-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.file-pagination span {
+  color: #475569;
+  font-size: 13px;
 }
 
 .video-preview-modal .modal-actions {

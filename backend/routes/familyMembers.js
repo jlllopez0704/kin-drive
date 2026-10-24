@@ -181,6 +181,29 @@ router.put('/:id/account', requireAdmin, (req, res) => {
     }
 });
 
+// PUT /api/family-members/:id/account/reset-password
+router.put('/:id/account/reset-password', requireAdmin, (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) {
+        return res.status(400).json({ message: 'Invalid family member ID.' });
+    }
+
+    const member = db.prepare('SELECT user_id FROM family_members WHERE id = ?').get(id);
+    if (!member || !member.user_id) {
+        return res.status(404).json({ message: 'Linked user account not found.' });
+    }
+
+    try {
+        const passwordHash = hashPassword('lopez1234');
+        db.prepare('UPDATE users SET password_hash = ?, auth_version = auth_version + 1 WHERE id = ?').run(passwordHash, member.user_id);
+        db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
+            .run(Date.now(), member.user_id);
+        res.json({ message: 'Password reset successfully.' });
+    } catch (err) {
+        res.status(500).json({ message: `Failed to reset password: ${err.message}` });
+    }
+});
+
 // DELETE /api/family-members/:id
 // Also deletes the linked user account if one exists.
 router.delete('/:id', requireAdmin, (req, res) => {

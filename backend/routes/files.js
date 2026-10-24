@@ -2,11 +2,22 @@ const express = require('express');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const { spawn } = require('child_process');
+const db = require('../database/database');
+const { createOpaqueToken, hashToken } = require('../utils/tokens');
 
 const router = express.Router();
 
 const storageDir = path.resolve(__dirname, '..', 'storage');
+const stagingDir = path.join(storageDir, '.uploads');
+const configuredUploadLimit = Number(process.env.MAX_UPLOAD_FILE_SIZE_BYTES);
+const MAX_UPLOAD_FILE_SIZE = Number.isFinite(configuredUploadLimit) && configuredUploadLimit > 0
+    ? configuredUploadLimit
+    : 5 * 1024 * 1024 * 1024;
+const MAX_UPLOAD_FILES = 10;
+const PAGE_SIZE = 50;
+const DOWNLOAD_TICKET_TTL_MS = 5 * 60 * 1000;
 const LARGE_VIDEO_SIZE = 500 * 1024 * 1024;
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.mkv', '.avi', '.mov', '.m4v', '.webm', '.mpeg', '.mpg']);
 
@@ -41,6 +52,7 @@ function getFileType(filename) {
 if (!fs.existsSync(storageDir)) {
     fs.mkdirSync(storageDir, { recursive: true });
 }
+fs.mkdirSync(stagingDir, { recursive: true });
 
 function resolveStorageDirectory(relativePath = '') {
     if (typeof relativePath !== 'string') {
@@ -49,7 +61,7 @@ function resolveStorageDirectory(relativePath = '') {
 
     const segments = relativePath ? relativePath.split('/') : [];
     if (segments.some((segment) =>
-        !segment || segment === '.' || segment === '..' || segment.includes('\\') || segment.includes('\0')
+        !segment || segment === '.' || segment === '..' || segment === '.uploads' || segment.includes('\\') || segment.includes('\0')
     )) {
         return null;
     }
@@ -77,7 +89,7 @@ function resolveStorageFile(relativePath) {
 
     const segments = relativePath.split('/');
     if (segments.some((segment) =>
-        !segment || segment === '.' || segment === '..' || segment.includes('\\') || segment.includes('\0')
+        !segment || segment === '.' || segment === '..' || segment === '.uploads' || segment.includes('\\') || segment.includes('\0')
     )) {
         return null;
     }
@@ -96,11 +108,24 @@ function resolveStorageFile(relativePath) {
 }
 
 const upload = multer({
-    storage: multer.memoryStorage(),
+    storage: multer.diskStorage({
+        destination(req, _file, callback) {
+            if (!req.uploadStagingDir) req.uploadStagingDir = fs.mkdtempSync(path.join(stagingDir, 'batch-'));
+            callback(null, req.uploadStagingDir);
+        },
+        filename(_req, _file, callback) {
+            callback(null, crypto.randomUUID());
+        },
+    }),
     limits: {
-        fileSize: 5 * 1024 * 1024 * 1024, // 5 GB
+        fileSize: MAX_UPLOAD_FILE_SIZE,
+        files: MAX_UPLOAD_FILES,
     }
 });
+
+function cleanupStaging(req) {
+    if (req.uploadStagingDir) fs.rmSync(req.uploadStagingDir, { recursive: true, force: true });
+}
 
 function getSafeFilePath(filename) {
     const safeName = path.basename(filename);
@@ -121,7 +146,7 @@ router.get('/browse', (req, res) => {
 
     try {
         const entries = fs.readdirSync(directory, { withFileTypes: true });
-        const files = entries
+        const matchingFiles = entries
             .filter((entry) => entry.isFile())
             .map((entry) => {
                 const filePath = path.join(directory, entry.name);
@@ -137,17 +162,33 @@ router.get('/browse', (req, res) => {
                     url: `/api/files/item?path=${encodeURIComponent(relativePath)}`
                 };
             })
-            .sort((a, b) => b.updated_at - a.updated_at);
+            .filter((file) => !req.query.search || file.name.toLowerCase().includes(String(req.query.search).toLowerCase()))
+            .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at) || a.name.localeCompare(b.name));
+
+        const parsedPage = Number.parseInt(req.query.page, 10);
+        const requestedPage = Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+        const parsedPageSize = Number.parseInt(req.query.pageSize, 10);
+        const pageSize = Number.isSafeInteger(parsedPageSize) && parsedPageSize > 0
+            ? Math.min(parsedPageSize, PAGE_SIZE)
+            : PAGE_SIZE;
+        const total = matchingFiles.length;
+        const totalPages = Math.ceil(total / pageSize);
+        const page = Math.min(requestedPage, Math.max(1, totalPages));
+        const files = matchingFiles.slice((page - 1) * pageSize, page * pageSize);
 
         const folders = entries
-            .filter((entry) => entry.isDirectory())
+            .filter((entry) => entry.isDirectory() && entry.name !== '.uploads')
             .map((entry) => ({
                 name: entry.name,
                 path: currentFolder ? `${currentFolder}/${entry.name}` : entry.name
             }))
             .sort((a, b) => a.name.localeCompare(b.name));
 
-        res.json({ files, folders });
+        res.json({
+            files,
+            folders,
+            pagination: { page, pageSize, total, totalPages },
+        });
     } catch (err) {
         res.status(500).json({ message: `Failed to read storage directory: ${err.message}` });
     }
@@ -259,14 +300,18 @@ router.post('/', (req, res) => {
     }
 
     const uploadFiles = upload.array('files');
+    req.on('aborted', () => cleanupStaging(req));
     uploadFiles(req, res, (err) => {
         if (err instanceof multer.MulterError) {
+            cleanupStaging(req);
             return res.status(400).json({ message: `Upload error: ${err.message}` });
         } else if (err) {
+            cleanupStaging(req);
             return res.status(err.statusCode || 500).json({ message: `Upload error: ${err.message}` });
         }
 
         if (!req.files || req.files.length === 0) {
+            cleanupStaging(req);
             return res.status(400).json({ message: 'No files provided in form field "files".' });
         }
 
@@ -274,50 +319,54 @@ router.post('/', (req, res) => {
         const conflictAction = req.body.conflictAction;
         const destination = resolveStorageDirectory(folder);
         if (!destination) {
+            cleanupStaging(req);
             return res.status(400).json({ message: 'The selected folder does not exist.' });
         }
-        req.files.forEach((file) => {
-            file.filename = path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_');
-            file.path = path.join(destination, file.filename);
-        });
-        const conflicts = req.files.filter((file) => {
-            const safeName = path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_');
-            return fs.existsSync(path.join(destination, safeName));
-        });
+        const safeName = (file) => path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_');
+        const names = req.files.map(safeName);
+        if (names.some((name) => !name || name === '.' || name === '..' || name === '.uploads')) {
+            cleanupStaging(req);
+            return res.status(400).json({ message: 'One or more filenames are invalid.' });
+        }
+        const counts = new Map();
+        names.forEach((name) => counts.set(name, (counts.get(name) || 0) + 1));
+        const conflicts = req.files.filter((file, index) =>
+            fs.existsSync(path.join(destination, names[index])) || counts.get(names[index]) > 1
+        );
         if (conflicts.length && !['replace', 'add'].includes(conflictAction)) {
+            cleanupStaging(req);
             return res.status(409).json({
                 message: 'Some files already exist.',
-                conflicts: conflicts.map((file) => req.body.folder ? `${req.body.folder}/${file.originalname}` : file.originalname)
-            });
-        }
-        if (conflictAction === 'replace') {
-            req.files.forEach((file) => {
-                const safeName = path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_');
-                const targetPath = path.join(resolveStorageDirectory(folder), safeName);
-                file.path = targetPath;
-                file.filename = safeName;
-            });
-        }
-        if (conflictAction === 'add') {
-            const reservedNames = new Set(req.files.map((file) => file.filename));
-            req.files.forEach((file) => {
-                const safeName = path.basename(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_');
-                const ext = path.extname(safeName);
-                const base = path.basename(safeName, ext);
-                let finalName = safeName;
-                let suffix = 1;
-                while (fs.existsSync(path.join(destination, finalName)) || reservedNames.has(finalName)) {
-                    finalName = `${base} (${suffix})${ext}`;
-                    suffix += 1;
-                }
-                const finalPath = path.join(destination, finalName);
-                file.path = finalPath;
-                file.filename = finalName;
-                reservedNames.add(finalName);
+                conflicts: [...new Set(conflicts.map((file) => req.body.folder ? `${req.body.folder}/${safeName(file)}` : safeName(file)))],
             });
         }
 
-        req.files.forEach((file) => fs.writeFileSync(file.path, file.buffer, { flag: 'w' }));
+        const reservedNames = new Set();
+        try {
+            req.files.forEach((file, index) => {
+                let finalName = names[index];
+                if (conflictAction === 'add') {
+                    const extension = path.extname(finalName);
+                    const base = path.basename(finalName, extension);
+                    let suffix = 1;
+                    while (fs.existsSync(path.join(destination, finalName)) || reservedNames.has(finalName)) {
+                        finalName = `${base} (${suffix++})${extension}`;
+                    }
+                }
+                if (reservedNames.has(finalName) && conflictAction !== 'add') {
+                    throw new Error('The upload contains duplicate filenames. Choose add as copies to keep both.');
+                }
+                reservedNames.add(finalName);
+                const finalPath = path.join(destination, finalName);
+                fs.renameSync(file.path, finalPath);
+                file.filename = finalName;
+                file.path = finalPath;
+            });
+        } catch (moveError) {
+            cleanupStaging(req);
+            return res.status(500).json({ message: `Failed to save uploaded files: ${moveError.message}` });
+        }
+        cleanupStaging(req);
 
         res.status(201).json({
             message: 'Files uploaded successfully.',
@@ -337,6 +386,26 @@ router.post('/', (req, res) => {
         // Process large movies in the background so the upload request is not held open.
         req.files.forEach((file) => optimizeLargeVideo(file.path));
     });
+});
+
+router.post('/download-ticket', (req, res) => {
+    const filePath = typeof req.body.path === 'string' ? req.body.path : '';
+    if (!resolveStorageFile(filePath)) return res.status(404).json({ message: 'File not found.' });
+    const ticket = createOpaqueToken();
+    const expiresAt = Date.now() + DOWNLOAD_TICKET_TTL_MS;
+    db.prepare('INSERT INTO download_tickets (token_hash, user_id, file_path, expires_at) VALUES (?, ?, ?, ?)')
+        .run(hashToken(ticket), req.user.id, filePath, expiresAt);
+    db.prepare('DELETE FROM download_tickets WHERE expires_at <= ?').run(Date.now());
+    res.json({ url: `/api/files/download/${ticket}`, expiresAt });
+});
+
+router.get('/download/:ticket', (req, res) => {
+    const record = db.prepare('SELECT file_path FROM download_tickets WHERE token_hash = ? AND expires_at > ?')
+        .get(hashToken(req.params.ticket), Date.now());
+    if (!record) return res.status(404).json({ message: 'Download ticket is invalid or expired.' });
+    const filePath = resolveStorageFile(record.file_path);
+    if (!filePath) return res.status(404).json({ message: 'File not found.' });
+    return res.download(filePath, path.basename(filePath));
 });
 
 // GET /api/files/item?path= - Download or view a file in any folder

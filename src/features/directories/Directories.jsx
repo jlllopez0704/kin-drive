@@ -10,6 +10,7 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { Input } from "@/components/ui/input";
 export default function Directories({
   visible,
   files,
@@ -19,7 +20,6 @@ export default function Directories({
   filesLoading,
   setFilesLoading,
   loadFiles,
-  token,
   selectedFiles,
   setSelectedFiles,
   uploading,
@@ -32,6 +32,21 @@ export default function Directories({
   onCreateFolder,
   onCreateNote,
   onOpenTextFile,
+  onUpdateNote,
+  textFile,
+  textContent,
+  setTextContent,
+  isTextEditing,
+  setTextEditing,
+  isTextSaving,
+  showNoteModal,
+  onCloseTextFile,
+  onGetDownloadUrl,
+  pagination,
+  page,
+  search,
+  onSearchChange,
+  onPageChange,
   onDeleteFolder,
   onDeleteFile,
   formatFileSize,
@@ -46,49 +61,58 @@ export default function Directories({
   const [noteContent, setNoteContent] = useState("");
   const [folderContextMenu, setFolderContextMenu] = useState(null);
   const [noteTargetFolder, setNoteTargetFolder] = useState("");
-  const [search, setSearch] = useState("");
   const [preview, setPreview] = useState(null);
-  const [selectedPaths, setSelectedPaths] = useState([]);
+  const [selectedFilesByPath, setSelectedFilesByPath] = useState({});
   const [filesToDelete, setFilesToDelete] = useState(null);
   if (!visible) return null;
-  const matching = files.filter((f) =>
-    f.name.toLowerCase().includes(search.toLowerCase()),
-  );
-  const selectedFilesForActions = matching.filter((file) =>
-    selectedPaths.includes(file.path),
-  );
+  const matching = files;
+  const selectedFilesForActions = Object.values(selectedFilesByPath);
   const allVisibleSelected =
     matching.length > 0 &&
-    matching.every((file) => selectedPaths.includes(file.path));
-  const toggleFileSelection = (filePath) =>
-    setSelectedPaths((paths) =>
-      paths.includes(filePath)
-        ? paths.filter((path) => path !== filePath)
-        : [...paths, filePath],
-    );
+    matching.every((file) => selectedFilesByPath[file.path]);
+  const toggleFileSelection = (file) =>
+    setSelectedFilesByPath((selected) => {
+      const next = { ...selected };
+      if (next[file.path]) delete next[file.path];
+      else next[file.path] = file;
+      return next;
+    });
   const toggleVisibleSelection = () =>
-    setSelectedPaths((paths) =>
+    setSelectedFilesByPath((selected) =>
       allVisibleSelected
-        ? paths.filter((path) => !matching.some((file) => file.path === path))
-        : [...new Set([...paths, ...matching.map((file) => file.path)])],
+        ? Object.fromEntries(Object.entries(selected).filter(([filePath]) => !matching.some((file) => file.path === filePath)))
+        : { ...selected, ...Object.fromEntries(matching.map((file) => [file.path, file])) },
     );
-  const downloadSelected = () =>
-    selectedFilesForActions.forEach((file, index) =>
-      window.setTimeout(() => {
+  const openFile = async (file, download = false) => {
+    try {
+      const url = await onGetDownloadUrl(file.path);
+      if (!url) return;
+      if (download) window.location.assign(url);
+      else window.open(url, "_blank", "noopener,noreferrer");
+    } catch (error) {
+      console.error("Unable to open file:", error);
+    }
+  };
+  const downloadSelected = async () => {
+    for (const [index, file] of selectedFilesForActions.entries()) {
+      window.setTimeout(async () => {
+        const url = await onGetDownloadUrl(file.path);
+        if (!url) return;
         const link = document.createElement("a");
-        link.href = `${file.url}&download=true&token=${encodeURIComponent(token)}`;
+        link.href = url;
         link.download = file.name;
         document.body.appendChild(link);
         link.click();
         link.remove();
-      }, index * 250),
-    );
+      }, index * 250);
+    }
+  };
   return (
     <section className="panel">
       <div className="section-heading">
         <div>
           <h2>
-            Storage ({files.length} {files.length === 1 ? "file" : "files"})
+            Storage ({pagination.total} {pagination.total === 1 ? "file" : "files"})
           </h2>
           <nav className="storage-breadcrumbs">
             <Button
@@ -97,7 +121,7 @@ export default function Directories({
               onClick={() => {
                 setCurrentFolder("");
                 setFilesLoading(true);
-                loadFiles("");
+                loadFiles("", 1, search);
               }}
             >
               Storage
@@ -117,7 +141,7 @@ export default function Directories({
                       onClick={() => {
                         setCurrentFolder(path);
                         setFilesLoading(true);
-                        loadFiles(path);
+                        loadFiles(path, 1, search);
                       }}
                     >
                       {part}
@@ -162,7 +186,7 @@ export default function Directories({
                 type="button"
                 onClick={() => {
                   setFilesLoading(true);
-                  loadFiles(currentFolder);
+                  loadFiles(currentFolder, 1, search);
                   setMenu(false);
                 }}
               >
@@ -183,31 +207,40 @@ export default function Directories({
           className="create-folder-form"
         >
           <p className="create-folder-label">New folder name</p>
-          <input
+          <Input
             value={folderName}
             onChange={(event) => setFolderName(event.target.value)}
             required
           />
-          <Button type="submit">Create Folder</Button>
+          <Button className="mx-2" type="submit">
+            Create Folder
+          </Button>
         </form>
       )}
       {noteForm && (
-        <Modal open onClose={() => setNoteForm(false)} className="note-modal" labelledBy="create-note-title">
+        <Modal
+          open
+          onClose={() => setNoteForm(false)}
+          className="note-modal"
+          labelledBy="create-note-title"
+        >
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              onCreateNote(event, noteName, noteContent, noteTargetFolder).then((created) => {
-                if (created) {
-                  setNoteForm(false);
-                  setNoteTargetFolder("");
-                }
-              });
+              onCreateNote(event, noteName, noteContent, noteTargetFolder).then(
+                (created) => {
+                  if (created) {
+                    setNoteForm(false);
+                    setNoteTargetFolder("");
+                  }
+                },
+              );
             }}
           >
             <h2 id="create-note-title">Create note</h2>
             <label className="note-field">
               File name
-              <input
+              <Input
                 value={noteName}
                 onChange={(event) => setNoteName(event.target.value)}
                 required
@@ -221,7 +254,11 @@ export default function Directories({
               />
             </label>
             <div className="modal-actions">
-              <Button type="button" className="secondary-button" onClick={() => setNoteForm(false)}>
+              <Button
+                type="button"
+                className="secondary-button"
+                onClick={() => setNoteForm(false)}
+              >
                 Cancel
               </Button>
               <Button type="submit">Create note</Button>
@@ -237,15 +274,26 @@ export default function Directories({
           labelledBy="delete-files-title"
         >
           <h2 id="delete-files-title">
-            Delete {filesToDelete.length === 1 ? "file" : `${filesToDelete.length} files`}?
+            Delete{" "}
+            {filesToDelete.length === 1
+              ? "file"
+              : `${filesToDelete.length} files`}
+            ?
           </h2>
           {filesToDelete.length === 1 ? (
             <p>Delete “{filesToDelete[0].name}”?</p>
           ) : (
-            <p>This will permanently delete the {filesToDelete.length} selected files.</p>
+            <p>
+              This will permanently delete the {filesToDelete.length} selected
+              files.
+            </p>
           )}
           <div className="modal-actions">
-            <Button type="button" className="secondary-button" onClick={() => setFilesToDelete(null)}>
+            <Button
+              type="button"
+              className="secondary-button"
+              onClick={() => setFilesToDelete(null)}
+            >
               Cancel
             </Button>
             <Button
@@ -258,7 +306,9 @@ export default function Directories({
                   if (await onDeleteFile(file)) deletedPaths.push(file.path);
                   else failedFiles.push(file);
                 }
-                setSelectedPaths((paths) => paths.filter((path) => !deletedPaths.includes(path)));
+                setSelectedFilesByPath((selected) => Object.fromEntries(
+                  Object.entries(selected).filter(([filePath]) => !deletedPaths.includes(filePath)),
+                ));
                 setFilesToDelete(failedFiles.length ? failedFiles : null);
               }}
             >
@@ -272,7 +322,7 @@ export default function Directories({
           Uploading to: <strong>/{currentFolder || "Storage"}</strong>
         </p>
         <div className="file-upload-row">
-          <input
+          <Input
             type="file"
             ref={fileInputRef}
             multiple
@@ -298,15 +348,27 @@ export default function Directories({
         )}
       </form>
       {uploadConflicts && (
-        <Modal open onClose={onCancelUploadConflict} className="upload-conflict-modal" labelledBy="upload-conflict-title">
+        <Modal
+          open
+          onClose={onCancelUploadConflict}
+          className="upload-conflict-modal"
+          labelledBy="upload-conflict-title"
+          height={550}
+        >
+          <div className="flex h-full min-h-0 flex-col">
             <h2 id="upload-conflict-title">Files already exist</h2>
-            <p>
-              Choose whether to replace the existing files or add copies with
+            <p className="text-sm text-muted-foreground">
+              Choose whether to replace existing files or add copies with
               numbered names.
             </p>
-            <ul>
+            <ul className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto mt-3">
               {uploadConflicts.map((name) => (
-                <li key={name}>{name}</li>
+                <li
+                  className="rounded-md bg-blue-100/50 px-3 py-2 text-sm text-blue-900 dark:bg-blue-950/40 dark:text-blue-200 my-1"
+                  key={name}
+                >
+                  {name}
+                </li>
               ))}
             </ul>
             <div className="modal-actions">
@@ -332,6 +394,7 @@ export default function Directories({
                 Cancel
               </Button>
             </div>
+          </div>
         </Modal>
       )}
       {filesLoading ? (
@@ -346,13 +409,17 @@ export default function Directories({
                 key={folder.path}
                 onContextMenu={(event) => {
                   event.preventDefault();
-                  setFolderContextMenu({ x: event.clientX, y: event.clientY, folder });
+                  setFolderContextMenu({
+                    x: event.clientX,
+                    y: event.clientY,
+                    folder,
+                  });
                 }}
                 onClick={() => {
                   setFolderContextMenu(null);
                   setCurrentFolder(folder.path);
                   setFilesLoading(true);
-                  loadFiles(folder.path);
+                  loadFiles(folder.path, 1, search);
                 }}
               >
                 📁 <span className="folder-name">{folder.name}</span>
@@ -361,24 +428,59 @@ export default function Directories({
           </div>
           {folderContextMenu && (
             <>
-              <div className="context-menu-dismiss" onClick={() => setFolderContextMenu(null)} onContextMenu={(event) => { event.preventDefault(); setFolderContextMenu(null); }} />
-              <div className="folder-context-menu" style={{ left: folderContextMenu.x, top: folderContextMenu.y }}>
-                <Button type="button" onClick={() => { setCurrentFolder(folderContextMenu.folder.path); setFolderContextMenu(null); setNoteName("note.txt"); setNoteContent(""); setNoteTargetFolder(folderContextMenu.folder.path); setNoteForm(true); }}>
+              <div
+                className="context-menu-dismiss"
+                onClick={() => setFolderContextMenu(null)}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  setFolderContextMenu(null);
+                }}
+              />
+              <div
+                className="folder-context-menu"
+                style={{ left: folderContextMenu.x, top: folderContextMenu.y }}
+              >
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setCurrentFolder(folderContextMenu.folder.path);
+                    setFolderContextMenu(null);
+                    setNoteName("note.txt");
+                    setNoteContent("");
+                    setNoteTargetFolder(folderContextMenu.folder.path);
+                    setNoteForm(true);
+                  }}
+                >
                   <FileText size={16} /> Create note here
                 </Button>
-                <Button type="button" onClick={() => { setCurrentFolder(folderContextMenu.folder.path); setFilesLoading(true); loadFiles(folderContextMenu.folder.path); setFolderContextMenu(null); }}>
+                <Button
+                  type="button"
+                  className="delete-button"
+                  onClick={() => onDeleteFolder(folderContextMenu.folder)}
+                >
+                  Delete folder
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setCurrentFolder(folderContextMenu.folder.path);
+                    setFilesLoading(true);
+                  loadFiles(folderContextMenu.folder.path, 1, search);
+                    setFolderContextMenu(null);
+                  }}
+                >
                   Open folder
                 </Button>
               </div>
             </>
           )}
-          {files.length > 0 && (
+          {(pagination.total > 0 || search) && (
             <div className="file-table-filters mt-4">
-              <input
+              <Input
                 type="search"
                 value={search}
                 placeholder="Search file name"
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => onSearchChange(e.target.value)}
               />
             </div>
           )}
@@ -408,8 +510,9 @@ export default function Directories({
               <thead>
                 <tr>
                   <th>
-                    <input
+                    <Input
                       type="checkbox"
+                      className="h-4 w-4 min-w-4 accent-blue-600"
                       aria-label="Select all visible files"
                       checked={allVisibleSelected}
                       onChange={toggleVisibleSelection}
@@ -426,18 +529,18 @@ export default function Directories({
                 {matching.map((file) => (
                   <tr key={file.path}>
                     <td>
-                      <input
+                      <Input
                         type="checkbox"
+                        className="h-4 w-4 min-w-4 accent-blue-600"
                         aria-label={`Select ${file.name}`}
-                        checked={selectedPaths.includes(file.path)}
-                        onChange={() => toggleFileSelection(file.path)}
+                        checked={Boolean(selectedFilesByPath[file.path])}
+                        onChange={() => toggleFileSelection(file)}
                       />
                     </td>
                     <td>
                       <a
-                        href={`${file.url}&token=${encodeURIComponent(token)}`}
-                        target="_blank"
-                        rel="noreferrer"
+                        href={file.url}
+                        onClick={(event) => { event.preventDefault(); openFile(file); }}
                         className="file-link"
                       >
                         {file.name}
@@ -456,7 +559,10 @@ export default function Directories({
                           <Button
                             type="button"
                             className="secondary-button"
-                            onClick={() => setPreview(file)}
+                            onClick={async () => {
+                              const url = await onGetDownloadUrl(file.path);
+                              if (url) setPreview({ ...file, url });
+                            }}
                           >
                             Play
                           </Button>
@@ -471,7 +577,8 @@ export default function Directories({
                           </Button>
                         )}
                         <a
-                          href={`${file.url}&download=true&token=${encodeURIComponent(token)}`}
+                          href={file.url}
+                          onClick={(event) => { event.preventDefault(); openFile(file, true); }}
                           className="download-link"
                           download
                         >
@@ -491,22 +598,55 @@ export default function Directories({
               </tbody>
             </table>
           </div>
+          {pagination.totalPages > 1 && (
+            <nav className="file-pagination" aria-label="File pages">
+              <Button type="button" className="secondary-button" disabled={page <= 1 || filesLoading}
+                onClick={() => onPageChange(page - 1)}>Previous</Button>
+              <span>Page {page} of {pagination.totalPages}</span>
+              <Button type="button" className="secondary-button" disabled={page >= pagination.totalPages || filesLoading}
+                onClick={() => onPageChange(page + 1)}>Next</Button>
+            </nav>
+          )}
+          {showNoteModal && textFile && (
+            <Modal open onClose={onCloseTextFile} className="note-modal" labelledBy="view-note-title">
+              <h2 id="view-note-title">{textFile.name}</h2>
+              <form onSubmit={onUpdateNote}>
+                <label className="note-field">
+                  Content
+                  <textarea value={textContent} readOnly={!isTextEditing}
+                    onChange={(event) => setTextContent(event.target.value)} />
+                </label>
+                <div className="modal-actions">
+                  {isTextEditing ? (
+                    <Button type="submit" disabled={isTextSaving}>{isTextSaving ? 'Saving…' : 'Save'}</Button>
+                  ) : (
+                    <Button type="button" onClick={() => setTextEditing(true)}>Edit</Button>
+                  )}
+                  <Button type="button" className="secondary-button" onClick={onCloseTextFile}>Close</Button>
+                </div>
+              </form>
+            </Modal>
+          )}
           {preview && (
-            <Modal open onClose={() => setPreview(null)} className="video-preview-modal">
-                <h2>{preview.name}</h2>
-                <Button
-                  type="button"
-                  className="modal-close-button"
-                  onClick={() => setPreview(null)}
-                >
-                  ×
-                </Button>
-                <video
-                  className="video-preview"
-                  controls
-                  autoPlay
-                  src={`${preview.url}&token=${encodeURIComponent(token)}`}
-                />
+            <Modal
+              open
+              onClose={() => setPreview(null)}
+              className="video-preview-modal"
+            >
+              <h2>{preview.name}</h2>
+              <Button
+                type="button"
+                className="modal-close-button"
+                onClick={() => setPreview(null)}
+              >
+                ×
+              </Button>
+              <video
+                className="video-preview"
+                controls
+                autoPlay
+                src={preview.url}
+              />
             </Modal>
           )}
         </>

@@ -1,14 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button"
 import { Modal } from "@/components/ui/modal";
+import { Input } from "@/components/ui/input";
 
 function Field({ label, value, disabled, onChange }) {
   return (
     <label>
       {label}
-      <input value={value || ""} disabled={disabled} onChange={onChange} />
+      <Input value={value || ""} disabled={disabled} onChange={onChange} />
     </label>
   );
 }
@@ -26,17 +27,20 @@ export default function Families({
   setAccountMember,
   accountSaving,
   onSaveAccount,
+  onResetPassword,
 }) {
-  const [originalAccount, setOriginalAccount] = useState(null);
+  const originalAccount = useRef(null);
   const [memberToDelete, setMemberToDelete] = useState(null);
   useEffect(() => {
-    if (accountMember) setOriginalAccount(accountMember);
+    if (accountMember) originalAccount.current = accountMember;
+    // The original value is captured only when switching to a different account.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountMember?.id]);
   if (!visible) return null;
   const update = (field, value) =>
     setAccountMember((previous) => ({ ...previous, [field]: value }));
   const cancel = () => {
-    setAccountMember(originalAccount);
+    setAccountMember(originalAccount.current);
     setAccountEditable(false);
   };
   return (
@@ -203,7 +207,7 @@ export default function Families({
             <div className="form-grid account-form-grid">
               <label>
                 Username
-                <input
+                <Input
                   value={accountMember.account_username || ""}
                   disabled={!accountEditable}
                   onChange={(e) => update("account_username", e.target.value)}
@@ -211,7 +215,7 @@ export default function Families({
               </label>
               <label>
                 Display name
-                <input
+                <Input
                   value={accountMember.account_name || ""}
                   disabled={!accountEditable}
                   onChange={(e) => update("account_name", e.target.value)}
@@ -233,6 +237,14 @@ export default function Families({
             </div>
             {accountEditable && (
               <div className="modal-actions">
+                <Button
+                  type="button"
+                  className="button-warning"
+                  onClick={onResetPassword}
+                  disabled={accountSaving}
+                >
+                  Reset password
+                </Button>
                 <Button
                   type="button"
                   className="secondary-button"

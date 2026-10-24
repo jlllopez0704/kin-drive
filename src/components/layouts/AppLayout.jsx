@@ -1,4 +1,3 @@
-import React from 'react'
 import AppHeader from './AppHeader'
 
 export function AppLayout({
@@ -7,8 +6,6 @@ export function AppLayout({
   filesCount = 0,
   usersCount = 0,
   onLogout,
-  // showUserPanel,
-  onToggleUserPanel,
   tabs,
   activeTab,
   onTabChange,
@@ -24,8 +21,6 @@ export function AppLayout({
             filesCount={filesCount}
             usersCount={usersCount}
             onLogout={onLogout}
-            // showUserPanel={showUserPanel}
-            onToggleUserPanel={onToggleUserPanel}
             tabs={tabs}
             activeTab={activeTab}
             onTabChange={onTabChange}

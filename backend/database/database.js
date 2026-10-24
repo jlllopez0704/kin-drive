@@ -3,6 +3,9 @@ const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
 
+// Load backend/.env even when this module is imported by db:init or another cwd.
+require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
+
 const dataDirectory = path.join(__dirname, '..', 'data');
 
 fs.mkdirSync(dataDirectory, { recursive: true });
@@ -67,17 +70,23 @@ try {
 // Seed default admin user if no users exist
 const userCount = db.prepare('SELECT COUNT(*) as count FROM users').get().count;
 if (userCount === 0) {
+    const defaultUsername = process.env.ADMIN_USERNAME?.trim();
+    const defaultPassword = process.env.ADMIN_PASSWORD;
+    if (!defaultUsername || !defaultPassword) {
+        throw new Error(
+            'No users exist. Set ADMIN_USERNAME and ADMIN_PASSWORD in backend/.env to create the first administrator.'
+        );
+    }
+    if (defaultPassword.length < 12) {
+        throw new Error('ADMIN_PASSWORD must be at least 12 characters for first-time administrator setup.');
+    }
+
     const { hashPassword } = require('../utils/auth');
-    const defaultPassword = process.env.ADMIN_PASSWORD || 'admin123';
-    const defaultUsername = process.env.ADMIN_USERNAME || 'admin';
     const hashed = hashPassword(defaultPassword);
     
     db.prepare('INSERT INTO users (username, password_hash, name, role) VALUES (?, ?, ?, ?)')
-      .run(defaultUsername, hashed, 'Administrator', 'administrator');
-    console.log(`Default user created: username="${defaultUsername}" (role=administrator)`);
-} else {
-    // Ensure the admin username has role 'administrator'
-    db.prepare("UPDATE users SET role = 'administrator' WHERE username = 'admin' AND role NOT IN ('administrator')").run();
+      .run(defaultUsername.toLowerCase(), hashed, process.env.ADMIN_NAME?.trim() || 'Administrator', 'administrator');
+    console.log(`First administrator created from backend/.env (username="${defaultUsername.toLowerCase()}").`);
 }
 
 console.log('SQLite database connected.');

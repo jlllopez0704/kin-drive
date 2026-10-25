@@ -163,7 +163,26 @@ router.get('/browse', (req, res) => {
                 };
             })
             .filter((file) => !req.query.search || file.name.toLowerCase().includes(String(req.query.search).toLowerCase()))
-            .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at) || a.name.localeCompare(b.name));
+            .filter((file) => {
+                const format = String(req.query.format || '').toLowerCase();
+                if (!format) return true;
+                const extension = path.extname(file.name).slice(1).toLowerCase();
+                const formatExtensions = {
+                    image: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'tif', 'tiff', 'heic'],
+                    pdf: ['pdf'],
+                    word: ['doc', 'docx', 'odt', 'rtf'],
+                    powerpoint: ['ppt', 'pptx', 'odp'],
+                    video: ['mp4', 'webm', 'ogg', 'mov', 'm4v', 'avi'],
+                };
+                if (format === 'other') return !Object.values(formatExtensions).flat().includes(extension);
+                return formatExtensions[format]?.includes(extension) ?? true;
+            })
+            .sort((a, b) => {
+                const sizeOrder = String(req.query.sizeOrder || 'recent');
+                if (sizeOrder === 'largest') return b.size - a.size || a.name.localeCompare(b.name);
+                if (sizeOrder === 'smallest') return a.size - b.size || a.name.localeCompare(b.name);
+                return new Date(b.updated_at) - new Date(a.updated_at) || a.name.localeCompare(b.name);
+            });
 
         const parsedPage = Number.parseInt(req.query.page, 10);
         const requestedPage = Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
@@ -405,6 +424,9 @@ router.get('/download/:ticket', (req, res) => {
     if (!record) return res.status(404).json({ message: 'Download ticket is invalid or expired.' });
     const filePath = resolveStorageFile(record.file_path);
     if (!filePath) return res.status(404).json({ message: 'File not found.' });
+    if (req.query.inline === 'true') {
+        return res.sendFile(filePath);
+    }
     return res.download(filePath, path.basename(filePath));
 });
 

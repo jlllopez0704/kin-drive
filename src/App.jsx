@@ -15,6 +15,7 @@ import { usersApi } from '@/features/users/api'
 import { useDirectoriesState } from '@/features/directories/useDirectoriesState'
 import { emptyForm, useFamiliesState } from '@/features/families/useFamiliesState'
 import { useUsersState } from '@/features/users/useUsersState'
+import { Eye, EyeOff } from 'lucide-react'
 
 function formatFileSize(bytes) {
   if (bytes < 1024) return `${bytes} B`
@@ -39,6 +40,7 @@ function isVideoFile(file) {
 function App() {
   const { token, user: currentUser, ready: authReady, login, logout } = useAuth()
   const [loginForm, setLoginForm] = useState({ username: '', password: '' })
+  const [showLoginPassword, setShowLoginPassword] = useState(false)
   const [loginLoading, setLoginLoading] = useState(false)
   const [loginError, setLoginError] = useState('')
 
@@ -49,7 +51,7 @@ function App() {
   const { users, setUsers, setUsersLoading, userSuccessMessage, setUserSuccessMessage } = useUsersState()
   const { files, setFiles, folders, setFolders, currentFolder, setCurrentFolder,
     filesLoading, setFilesLoading, uploading, setUploading, selectedFiles, setSelectedFiles,
-    fileSearch, setFileSearch, filePage, setFilePage, pagination: filePagination, setPagination: setFilePagination,
+    fileSearch, setFileSearch, fileFormat, setFileFormat, fileSizeOrder, setFileSizeOrder, filePage, setFilePage, pagination: filePagination, setPagination: setFilePagination,
     uploadProgress, setUploadProgress, uploadConflicts, setUploadConflicts,
     setNoteName, noteContent, setNoteContent, noteFile, setNoteFile,
     noteEditing, setNoteEditing, noteSaving, setNoteSaving, showNoteModal, setShowNoteModal,
@@ -99,10 +101,10 @@ function App() {
     }
   }
 
-  async function loadFiles(folderPath = currentFolder, page = filePage, search = fileSearch) {
+  async function loadFiles(folderPath = currentFolder, page = filePage, search = fileSearch, format = fileFormat, sizeOrder = fileSizeOrder) {
     if (!token) return
     try {
-      const data = await directoriesApi.browse(folderPath, page, search)
+      const data = await directoriesApi.browse(folderPath, page, search, format, sizeOrder)
       setFiles(data.files)
       setFolders(data.folders)
       setFilePagination(data.pagination)
@@ -446,7 +448,23 @@ function App() {
   function handleFilePageChange(page) {
     setFilePage(page)
     setFilesLoading(true)
-    void loadFiles(currentFolder, page, fileSearch)
+    void loadFiles(currentFolder, page, fileSearch, fileFormat, fileSizeOrder)
+  }
+
+  function handleFileFormatChange(format) {
+    window.clearTimeout(fileSearchTimerRef.current)
+    setFileFormat(format)
+    setFilePage(1)
+    setFilesLoading(true)
+    void loadFiles(currentFolder, 1, fileSearch, format)
+  }
+
+  function handleFileSizeOrderChange(sizeOrder) {
+    window.clearTimeout(fileSearchTimerRef.current)
+    setFileSizeOrder(sizeOrder)
+    setFilePage(1)
+    setFilesLoading(true)
+    void loadFiles(currentFolder, 1, fileSearch, fileFormat, sizeOrder)
   }
 
   async function getDownloadUrl(path) {
@@ -481,13 +499,24 @@ function App() {
 
             <label>
               Password
-              <Input
-                type="password"
-                value={loginForm.password}
-                onChange={(e) => setLoginForm((prev) => ({ ...prev, password: e.target.value }))}
-                required
-                placeholder="Enter password"
-              />
+              <span className="password-input-wrapper">
+                <Input
+                  type={showLoginPassword ? 'text' : 'password'}
+                  value={loginForm.password}
+                  onChange={(e) => setLoginForm((prev) => ({ ...prev, password: e.target.value }))}
+                  required
+                  placeholder="Enter password"
+                />
+                <button
+                  type="button"
+                  className="password-visibility-toggle"
+                  aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showLoginPassword}
+                  onClick={() => setShowLoginPassword((visible) => !visible)}
+                >
+                  {showLoginPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </span>
             </label>
 
             <Button type="submit" disabled={loginLoading} className="login-submit-btn">
@@ -539,7 +568,9 @@ function App() {
         currentFolder={currentFolder} setCurrentFolder={setCurrentFolder} filesLoading={filesLoading}
         setFilesLoading={setFilesLoading} loadFiles={loadFiles} error={error}
         pagination={filePagination} page={filePage} search={fileSearch}
-        onSearchChange={handleFileSearch} onPageChange={handleFilePageChange}
+        onSearchChange={handleFileSearch} fileFormat={fileFormat}
+        onFileFormatChange={handleFileFormatChange} fileSizeOrder={fileSizeOrder}
+        onFileSizeOrderChange={handleFileSizeOrderChange} onPageChange={handleFilePageChange}
         onGetDownloadUrl={getDownloadUrl}
         showNoteModal={showNoteModal} textFile={noteFile} textContent={noteContent}
         setTextContent={setNoteContent} isTextEditing={noteEditing} setTextEditing={setNoteEditing}

@@ -1,8 +1,8 @@
 import { apiFetch, apiJson } from '@/lib/apiClient';
 
 export const directoriesApi = {
-  browse(folder, page = 1, search = '') {
-    const params = new URLSearchParams({ folder, page: String(page), pageSize: '50', search });
+  browse(folder, page = 1, search = '', format = '', sizeOrder = 'recent') {
+    const params = new URLSearchParams({ folder, page: String(page), pageSize: '50', search, format, sizeOrder });
     return apiJson('/api/files/browse?' + params);
   },
   createFolder(name, parent) {

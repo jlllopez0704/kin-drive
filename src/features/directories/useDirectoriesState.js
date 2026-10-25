@@ -8,6 +8,8 @@ export function useDirectoriesState() {
   const [uploading, setUploading] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [fileSearch, setFileSearch] = useState('');
+  const [fileFormat, setFileFormat] = useState('');
+  const [fileSizeOrder, setFileSizeOrder] = useState('recent');
   const [filePage, setFilePage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, pageSize: 50, total: 0, totalPages: 0 });
   const [uploadProgress, setUploadProgress] = useState(null);
@@ -23,7 +25,7 @@ export function useDirectoriesState() {
   return {
     files, setFiles, folders, setFolders, currentFolder, setCurrentFolder,
     filesLoading, setFilesLoading, uploading, setUploading, selectedFiles, setSelectedFiles,
-    fileSearch, setFileSearch, filePage, setFilePage, pagination, setPagination,
+    fileSearch, setFileSearch, fileFormat, setFileFormat, fileSizeOrder, setFileSizeOrder, filePage, setFilePage, pagination, setPagination,
     uploadProgress, setUploadProgress, uploadConflicts, setUploadConflicts,
     showNoteModal, setShowNoteModal, noteName, setNoteName, noteContent, setNoteContent,
     noteFile, setNoteFile, noteEditing, setNoteEditing, noteSaving, setNoteSaving,

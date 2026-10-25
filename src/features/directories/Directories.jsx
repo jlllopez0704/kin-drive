@@ -11,6 +11,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 export default function Directories({
   visible,
   files,
@@ -46,6 +53,10 @@ export default function Directories({
   page,
   search,
   onSearchChange,
+  fileFormat,
+  onFileFormatChange,
+  fileSizeOrder,
+  onFileSizeOrderChange,
   onPageChange,
   onDeleteFolder,
   onDeleteFile,
@@ -83,15 +94,31 @@ export default function Directories({
         ? Object.fromEntries(Object.entries(selected).filter(([filePath]) => !matching.some((file) => file.path === filePath)))
         : { ...selected, ...Object.fromEntries(matching.map((file) => [file.path, file])) },
     );
-  const openFile = async (file, download = false) => {
+  const openFile = async (file, download = false, inline = false) => {
     try {
-      const url = await onGetDownloadUrl(file.path);
+      const ticketUrl = await onGetDownloadUrl(file.path);
+      const url = ticketUrl && inline ? `${ticketUrl}${ticketUrl.includes("?") ? "&" : "?"}inline=true` : ticketUrl;
       if (!url) return;
       if (download) window.location.assign(url);
       else window.open(url, "_blank", "noopener,noreferrer");
     } catch (error) {
       console.error("Unable to open file:", error);
     }
+  };
+  const previewFile = async (file) => {
+    try {
+      const url = await onGetDownloadUrl(file.path);
+      if (url) setPreview({ ...file, url });
+    } catch (error) {
+      console.error("Unable to preview file:", error);
+    }
+  };
+  const previewType = (file) => {
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    if (["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"].includes(extension)) return "image";
+    if (extension === "pdf") return "pdf";
+    if (["doc", "docx", "ppt", "pptx"].includes(extension)) return "office";
+    return null;
   };
   const downloadSelected = async () => {
     for (const [index, file] of selectedFilesForActions.entries()) {
@@ -474,14 +501,42 @@ export default function Directories({
               </div>
             </>
           )}
-          {(pagination.total > 0 || search) && (
+          {(pagination.total > 0 || search || fileFormat) && (
             <div className="file-table-filters mt-4">
               <Input
+                className="file-name-search-input"
                 type="search"
                 value={search}
                 placeholder="Search file name"
                 onChange={(e) => onSearchChange(e.target.value)}
               />
+              <Select
+                value={fileFormat || "all"}
+                onValueChange={(value) => onFileFormatChange(value === "all" ? "" : value)}
+              >
+                <SelectTrigger className="file-format-select-trigger" aria-label="Filter files by format">
+                  <SelectValue placeholder="All formats" />
+                </SelectTrigger>
+                <SelectContent className="file-format-select-content">
+                  <SelectItem className="file-format-select-item" value="all">All formats</SelectItem>
+                  <SelectItem className="file-format-select-item" value="image">Images</SelectItem>
+                  <SelectItem className="file-format-select-item" value="pdf">PDF</SelectItem>
+                  <SelectItem className="file-format-select-item" value="word">Word documents</SelectItem>
+                  <SelectItem className="file-format-select-item" value="powerpoint">PowerPoint</SelectItem>
+                  <SelectItem className="file-format-select-item" value="video">Videos</SelectItem>
+                  <SelectItem className="file-format-select-item" value="other">Other formats</SelectItem>
+                </SelectContent>
+              </Select>
+              <Select value={fileSizeOrder} onValueChange={onFileSizeOrderChange}>
+                <SelectTrigger className="file-format-select-trigger" aria-label="Sort files by size">
+                  <SelectValue placeholder="Sort by size" />
+                </SelectTrigger>
+                <SelectContent className="file-format-select-content">
+                  <SelectItem className="file-format-select-item" value="recent">Default order</SelectItem>
+                  <SelectItem className="file-format-select-item" value="largest">Largest to smallest</SelectItem>
+                  <SelectItem className="file-format-select-item" value="smallest">Smallest to largest</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
           )}
           {selectedFilesForActions.length > 0 && (
@@ -559,12 +614,26 @@ export default function Directories({
                           <Button
                             type="button"
                             className="secondary-button"
-                            onClick={async () => {
-                              const url = await onGetDownloadUrl(file.path);
-                              if (url) setPreview({ ...file, url });
-                            }}
+                            onClick={() => previewFile(file)}
                           >
                             Play
+                          </Button>
+                        )}
+                        {previewType(file) === "pdf" ? (
+                          <Button
+                            type="button"
+                            className="secondary-button"
+                            onClick={() => openFile(file, false, true)}
+                          >
+                            View
+                          </Button>
+                        ) : previewType(file) === "image" && (
+                          <Button
+                            type="button"
+                            className="secondary-button"
+                            onClick={() => previewFile(file)}
+                          >
+                            View
                           </Button>
                         )}
                         {file.name.toLowerCase().endsWith(".txt") && (
@@ -631,9 +700,10 @@ export default function Directories({
             <Modal
               open
               onClose={() => setPreview(null)}
-              className="video-preview-modal"
+              className="file-preview-modal"
+              labelledBy="file-preview-title"
             >
-              <h2>{preview.name}</h2>
+              <h2 id="file-preview-title">{preview.name}</h2>
               <Button
                 type="button"
                 className="modal-close-button"
@@ -641,12 +711,19 @@ export default function Directories({
               >
                 ×
               </Button>
-              <video
-                className="video-preview"
-                controls
-                autoPlay
-                src={preview.url}
-              />
+              {isVideoFile(preview) ? (
+                <video className="video-preview" controls autoPlay src={preview.url} />
+              ) : previewType(preview) === "image" ? (
+                <img className="file-image-preview" src={preview.url} alt={preview.name} />
+              ) : previewType(preview) === "office" ? (
+                <iframe
+                  className="file-document-preview"
+                  title={`Preview of ${preview.name}`}
+                  src={`https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(preview.url)}`}
+                />
+              ) : (
+                <iframe className="file-document-preview" title={`Preview of ${preview.name}`} src={preview.url} />
+              )}
             </Modal>
           )}
         </>

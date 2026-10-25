@@ -1,4 +1,5 @@
 import AppTabs from './AppTabs'
+import packageJson from '../../../package.json'
 
 import { Button } from "@/components/ui/button"
 export function AppHeader({
@@ -30,7 +31,7 @@ export function AppHeader({
               )}
             </div>
             <h1 className="brand-title">
-              KinDrive <span className="brand-version">v1.2.1</span>
+              KinDrive <span className="brand-version">v{packageJson.version}</span>
             </h1>
             <p className="brand-tagline">Your family hub & secure shared vault</p>
           </div>

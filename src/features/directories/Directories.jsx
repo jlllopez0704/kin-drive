@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Download,
   FileText,
@@ -11,6 +11,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 export default function Directories({
   visible,
   files,
@@ -46,6 +53,10 @@ export default function Directories({
   page,
   search,
   onSearchChange,
+  fileFormat,
+  onFileFormatChange,
+  fileSizeOrder,
+  onFileSizeOrderChange,
   onPageChange,
   onDeleteFolder,
   onDeleteFile,
@@ -60,10 +71,27 @@ export default function Directories({
   const [noteName, setNoteName] = useState("note.txt");
   const [noteContent, setNoteContent] = useState("");
   const [folderContextMenu, setFolderContextMenu] = useState(null);
+  const folderContextMenuRef = useRef(null);
   const [noteTargetFolder, setNoteTargetFolder] = useState("");
   const [preview, setPreview] = useState(null);
   const [selectedFilesByPath, setSelectedFilesByPath] = useState({});
-  const [filesToDelete, setFilesToDelete] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  useEffect(() => {
+    if (!folderContextMenu) return undefined;
+
+    const dismiss = (event) => {
+      if (event.type === "keydown" && event.key !== "Escape") return;
+      if (event.type === "pointerdown" && folderContextMenuRef.current?.contains(event.target)) return;
+      setFolderContextMenu(null);
+    };
+
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", dismiss);
+    };
+  }, [folderContextMenu]);
   if (!visible) return null;
   const matching = files;
   const selectedFilesForActions = Object.values(selectedFilesByPath);
@@ -83,15 +111,31 @@ export default function Directories({
         ? Object.fromEntries(Object.entries(selected).filter(([filePath]) => !matching.some((file) => file.path === filePath)))
         : { ...selected, ...Object.fromEntries(matching.map((file) => [file.path, file])) },
     );
-  const openFile = async (file, download = false) => {
+  const openFile = async (file, download = false, inline = false) => {
     try {
-      const url = await onGetDownloadUrl(file.path);
+      const ticketUrl = await onGetDownloadUrl(file.path);
+      const url = ticketUrl && inline ? `${ticketUrl}${ticketUrl.includes("?") ? "&" : "?"}inline=true` : ticketUrl;
       if (!url) return;
       if (download) window.location.assign(url);
       else window.open(url, "_blank", "noopener,noreferrer");
     } catch (error) {
       console.error("Unable to open file:", error);
     }
+  };
+  const previewFile = async (file) => {
+    try {
+      const url = await onGetDownloadUrl(file.path);
+      if (url) setPreview({ ...file, url });
+    } catch (error) {
+      console.error("Unable to preview file:", error);
+    }
+  };
+  const previewType = (file) => {
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    if (["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"].includes(extension)) return "image";
+    if (extension === "pdf") return "pdf";
+    if (["doc", "docx", "ppt", "pptx"].includes(extension)) return "office";
+    return null;
   };
   const downloadSelected = async () => {
     for (const [index, file] of selectedFilesForActions.entries()) {
@@ -266,25 +310,25 @@ export default function Directories({
           </form>
         </Modal>
       )}
-      {filesToDelete && (
+      {deleteTarget && (
         <Modal
           open
-          onClose={() => setFilesToDelete(null)}
+          onClose={() => setDeleteTarget(null)}
           className="delete-confirmation-modal"
-          labelledBy="delete-files-title"
+          labelledBy="delete-confirmation-title"
         >
-          <h2 id="delete-files-title">
-            Delete{" "}
-            {filesToDelete.length === 1
-              ? "file"
-              : `${filesToDelete.length} files`}
-            ?
+          <h2 id="delete-confirmation-title">
+            {deleteTarget.type === "folder"
+              ? "Delete folder?"
+              : `Delete ${deleteTarget.files.length === 1 ? "file" : `${deleteTarget.files.length} files`}?`}
           </h2>
-          {filesToDelete.length === 1 ? (
-            <p>Delete “{filesToDelete[0].name}”?</p>
+          {deleteTarget.type === "folder" ? (
+            <p>This will permanently delete “{deleteTarget.folder.name}” and all of its contents.</p>
+          ) : deleteTarget.files.length === 1 ? (
+            <p>Delete “{deleteTarget.files[0].name}”?</p>
           ) : (
             <p>
-              This will permanently delete the {filesToDelete.length} selected
+              This will permanently delete the {deleteTarget.files.length} selected
               files.
             </p>
           )}
@@ -292,7 +336,7 @@ export default function Directories({
             <Button
               type="button"
               className="secondary-button"
-              onClick={() => setFilesToDelete(null)}
+              onClick={() => setDeleteTarget(null)}
             >
               Cancel
             </Button>
@@ -300,16 +344,21 @@ export default function Directories({
               type="button"
               className="delete-button"
               onClick={async () => {
+                if (deleteTarget.type === "folder") {
+                  const deleted = await onDeleteFolder(deleteTarget.folder);
+                  if (deleted) setDeleteTarget(null);
+                  return;
+                }
                 const deletedPaths = [];
                 const failedFiles = [];
-                for (const file of filesToDelete) {
+                for (const file of deleteTarget.files) {
                   if (await onDeleteFile(file)) deletedPaths.push(file.path);
                   else failedFiles.push(file);
                 }
                 setSelectedFilesByPath((selected) => Object.fromEntries(
                   Object.entries(selected).filter(([filePath]) => !deletedPaths.includes(filePath)),
                 ));
-                setFilesToDelete(failedFiles.length ? failedFiles : null);
+                setDeleteTarget(failedFiles.length ? { type: "files", files: failedFiles } : null);
               }}
             >
               Delete
@@ -410,8 +459,8 @@ export default function Directories({
                 onContextMenu={(event) => {
                   event.preventDefault();
                   setFolderContextMenu({
-                    x: event.clientX,
-                    y: event.clientY,
+                    x: Math.min(event.clientX, window.innerWidth - 180),
+                    y: Math.min(event.clientY, window.innerHeight - 160),
                     folder,
                   });
                 }}
@@ -427,36 +476,19 @@ export default function Directories({
             ))}
           </div>
           {folderContextMenu && (
-            <>
               <div
-                className="context-menu-dismiss"
-                onClick={() => setFolderContextMenu(null)}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  setFolderContextMenu(null);
-                }}
-              />
-              <div
+                ref={folderContextMenuRef}
                 className="folder-context-menu"
                 style={{ left: folderContextMenu.x, top: folderContextMenu.y }}
+                onContextMenu={(event) => event.preventDefault()}
               >
                 <Button
                   type="button"
-                  onClick={() => {
-                    setCurrentFolder(folderContextMenu.folder.path);
-                    setFolderContextMenu(null);
-                    setNoteName("note.txt");
-                    setNoteContent("");
-                    setNoteTargetFolder(folderContextMenu.folder.path);
-                    setNoteForm(true);
-                  }}
-                >
-                  <FileText size={16} /> Create note here
-                </Button>
-                <Button
-                  type="button"
                   className="delete-button"
-                  onClick={() => onDeleteFolder(folderContextMenu.folder)}
+                  onClick={() => {
+                    setDeleteTarget({ type: "folder", folder: folderContextMenu.folder });
+                    setFolderContextMenu(null);
+                  }}
                 >
                   Delete folder
                 </Button>
@@ -465,23 +497,50 @@ export default function Directories({
                   onClick={() => {
                     setCurrentFolder(folderContextMenu.folder.path);
                     setFilesLoading(true);
-                  loadFiles(folderContextMenu.folder.path, 1, search);
+                    loadFiles(folderContextMenu.folder.path, 1, search);
                     setFolderContextMenu(null);
                   }}
                 >
                   Open folder
                 </Button>
               </div>
-            </>
           )}
-          {(pagination.total > 0 || search) && (
+          {(pagination.total > 0 || search || fileFormat) && (
             <div className="file-table-filters mt-4">
               <Input
+                className="file-name-search-input"
                 type="search"
                 value={search}
                 placeholder="Search file name"
                 onChange={(e) => onSearchChange(e.target.value)}
               />
+              <Select
+                value={fileFormat || "all"}
+                onValueChange={(value) => onFileFormatChange(value === "all" ? "" : value)}
+              >
+                <SelectTrigger className="file-format-select-trigger" aria-label="Filter files by format">
+                  <SelectValue placeholder="All formats" />
+                </SelectTrigger>
+                <SelectContent className="file-format-select-content">
+                  <SelectItem className="file-format-select-item" value="all">All formats</SelectItem>
+                  <SelectItem className="file-format-select-item" value="image">Images</SelectItem>
+                  <SelectItem className="file-format-select-item" value="pdf">PDF</SelectItem>
+                  <SelectItem className="file-format-select-item" value="word">Word documents</SelectItem>
+                  <SelectItem className="file-format-select-item" value="powerpoint">PowerPoint</SelectItem>
+                  <SelectItem className="file-format-select-item" value="video">Videos</SelectItem>
+                  <SelectItem className="file-format-select-item" value="other">Other formats</SelectItem>
+                </SelectContent>
+              </Select>
+              <Select value={fileSizeOrder} onValueChange={onFileSizeOrderChange}>
+                <SelectTrigger className="file-format-select-trigger" aria-label="Sort files by size">
+                  <SelectValue placeholder="Sort by size" />
+                </SelectTrigger>
+                <SelectContent className="file-format-select-content">
+                  <SelectItem className="file-format-select-item" value="recent">Default order</SelectItem>
+                  <SelectItem className="file-format-select-item" value="largest">Largest to smallest</SelectItem>
+                  <SelectItem className="file-format-select-item" value="smallest">Smallest to largest</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
           )}
           {selectedFilesForActions.length > 0 && (
@@ -498,7 +557,7 @@ export default function Directories({
                 type="button"
                 className="delete-button"
                 onClick={async () => {
-                  setFilesToDelete(selectedFilesForActions);
+                  setDeleteTarget({ type: "files", files: selectedFilesForActions });
                 }}
               >
                 <Trash2 size={16} /> Delete selected
@@ -559,12 +618,26 @@ export default function Directories({
                           <Button
                             type="button"
                             className="secondary-button"
-                            onClick={async () => {
-                              const url = await onGetDownloadUrl(file.path);
-                              if (url) setPreview({ ...file, url });
-                            }}
+                            onClick={() => previewFile(file)}
                           >
                             Play
+                          </Button>
+                        )}
+                        {previewType(file) === "pdf" ? (
+                          <Button
+                            type="button"
+                            className="secondary-button"
+                            onClick={() => openFile(file, false, true)}
+                          >
+                            View
+                          </Button>
+                        ) : previewType(file) === "image" && (
+                          <Button
+                            type="button"
+                            className="secondary-button"
+                            onClick={() => previewFile(file)}
+                          >
+                            View
                           </Button>
                         )}
                         {file.name.toLowerCase().endsWith(".txt") && (
@@ -587,7 +660,7 @@ export default function Directories({
                         <Button
                           type="button"
                           className="delete-button"
-                          onClick={() => setFilesToDelete([file])}
+                          onClick={() => setDeleteTarget({ type: "files", files: [file] })}
                         >
                           Delete
                         </Button>
@@ -631,9 +704,10 @@ export default function Directories({
             <Modal
               open
               onClose={() => setPreview(null)}
-              className="video-preview-modal"
+              className="file-preview-modal"
+              labelledBy="file-preview-title"
             >
-              <h2>{preview.name}</h2>
+              <h2 id="file-preview-title">{preview.name}</h2>
               <Button
                 type="button"
                 className="modal-close-button"
@@ -641,12 +715,19 @@ export default function Directories({
               >
                 ×
               </Button>
-              <video
-                className="video-preview"
-                controls
-                autoPlay
-                src={preview.url}
-              />
+              {isVideoFile(preview) ? (
+                <video className="video-preview" controls autoPlay src={preview.url} />
+              ) : previewType(preview) === "image" ? (
+                <img className="file-image-preview" src={preview.url} alt={preview.name} />
+              ) : previewType(preview) === "office" ? (
+                <iframe
+                  className="file-document-preview"
+                  title={`Preview of ${preview.name}`}
+                  src={`https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(preview.url)}`}
+                />
+              ) : (
+                <iframe className="file-document-preview" title={`Preview of ${preview.name}`} src={preview.url} />
+              )}
             </Modal>
           )}
         </>

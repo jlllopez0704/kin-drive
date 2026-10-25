@@ -302,6 +302,7 @@ footer {
 
 .file-table-filters {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 16px;
 }
@@ -313,6 +314,40 @@ footer {
   border: 1px solid #d1d5db;
   border-radius: 8px;
   background: #fff;
+}
+
+.file-table-filters .file-name-search-input {
+  width: 320px;
+  max-width: 100%;
+  flex: 0 1 320px;
+}
+
+.file-table-filters .file-format-select-trigger {
+  min-width: 190px;
+  background: #fff;
+  color: #1f2937;
+  border: 1px solid #cbd5e1;
+}
+
+.file-table-filters .file-format-select-trigger:hover:not(:disabled) {
+  background: #fff;
+  color: #1f2937;
+  border-color: #94a3b8;
+}
+
+.file-format-select-content {
+  background: #fff;
+  color: #1f2937;
+  border: 1px solid #cbd5e1;
+}
+
+.file-format-select-item {
+  color: #1f2937;
+}
+
+.file-format-select-item[data-highlighted] {
+  background: #e5e7eb;
+  color: #111827;
 }
 
 .file-pagination {
@@ -439,6 +474,35 @@ footer {
 .login-form input:focus {
   border-color: #2563eb;
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+}
+
+.password-input-wrapper {
+  position: relative;
+  display: block;
+}
+
+.login-form .password-input-wrapper input {
+  padding-right: 44px;
+}
+
+.login-form .password-visibility-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  color: #64748b;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  transform: translateY(-50%);
+}
+
+.login-form .password-visibility-toggle:hover:not(:disabled) {
+  color: #1f2937;
+  background: #f1f5f9;
 }
 
 .login-submit-btn {
@@ -696,6 +760,12 @@ select:focus {
   border: 1px solid #e2e8f0;
   border-radius: 10px;
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+}
+
+.context-menu-dismiss {
+  position: fixed;
+  z-index: 29;
+  inset: 0;
 }
 
 .folder-context-menu button {
@@ -1429,8 +1499,34 @@ select:focus {
   box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22);
 }
 
-.video-preview-modal {
+.video-preview-modal,
+.file-preview-modal {
   width: min(100%, 900px);
+}
+
+.file-preview-modal h2 {
+  margin: 0;
+  padding-right: 36px;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+.file-image-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin: 16px auto 0;
+  object-fit: contain;
+}
+
+.file-document-preview {
+  display: block;
+  width: 100%;
+  height: min(70vh, 720px);
+  margin-top: 16px;
+  border: 0;
+  background: #f8fafc;
+  border-radius: 10px;
 }
 
 .upload-conflict-modal {

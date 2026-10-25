@@ -182,13 +182,14 @@ function App() {
   }
 
   async function handleFolderDelete(folder) {
-    if (!window.confirm(`Delete folder "${folder.name}" and all of its contents?`)) return
     try {
       await directoriesApi.deleteFolder(folder.path)
       setFolderMenu(null)
       await loadFiles(currentFolder)
+      return true
     } catch (err) {
       setError(err.message || 'Failed to delete folder.')
+      return false
     }
   }
 

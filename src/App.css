@@ -762,6 +762,12 @@ select:focus {
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
 }
 
+.context-menu-dismiss {
+  position: fixed;
+  z-index: 29;
+  inset: 0;
+}
+
 .folder-context-menu button {
   display: block;
   width: 100%;

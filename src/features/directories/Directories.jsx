@@ -76,6 +76,10 @@ export default function Directories({
   const [preview, setPreview] = useState(null);
   const [selectedFilesByPath, setSelectedFilesByPath] = useState({});
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [uploadConflictAction, setUploadConflictAction] = useState("skip");
+  useEffect(() => {
+    if (uploadConflicts) setUploadConflictAction("skip");
+  }, [uploadConflicts]);
   useEffect(() => {
     if (!folderContextMenu) return undefined;
 
@@ -405,10 +409,9 @@ export default function Directories({
           height={550}
         >
           <div className="flex h-full min-h-0 flex-col">
-            <h2 id="upload-conflict-title">Files already exist</h2>
+            <h2 id="upload-conflict-title">File(s) already exist</h2>
             <p className="text-sm text-muted-foreground">
-              Choose whether to replace existing files or add copies with
-              numbered names.
+              Choose what to do with files that already exist.
             </p>
             <ul className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto mt-3">
               {uploadConflicts.map((name) => (
@@ -420,20 +423,32 @@ export default function Directories({
                 </li>
               ))}
             </ul>
+            <fieldset className="my-4 grid grid-cols-3 gap-3">
+              <legend className="sr-only">Action for existing files</legend>
+              {[
+                ["skip", "Skip existing files and upload the rest"],
+                ["add", "Add existing files as numbered copies"],
+                ["replace", "Replace existing files"],
+              ].map(([action, label]) => (
+                <label className="flex cursor-pointer items-start gap-2 text-sm" key={action}>
+                  <input
+                    type="radio"
+                    name="upload-conflict-action"
+                    value={action}
+                    checked={uploadConflictAction === action}
+                    onChange={() => setUploadConflictAction(action)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
             <div className="modal-actions">
               <Button
                 type="button"
-                className="secondary-button"
-                onClick={() => onResolveUploadConflict("add")}
-              >
-                Add as copies
-              </Button>
-              <Button
-                type="button"
                 className="delete-button"
-                onClick={() => onResolveUploadConflict("replace")}
+                onClick={() => onResolveUploadConflict(uploadConflictAction)}
               >
-                Replace files
+                Confirm
               </Button>
               <Button
                 type="button"

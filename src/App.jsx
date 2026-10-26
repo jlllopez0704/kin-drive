@@ -2,6 +2,7 @@
 import { useEffect, useState, useRef } from 'react'
 import AppLayout from './components/layouts/AppLayout'
 import { Button } from "@/components/ui/button"
+import { FeedbackPrompt } from "@/components/ui/FeedbackPrompt"
 import Families from './features/families/Families'
 import AddFamilyMember from './features/families/AddFamilyMember'
 import Directories from './features/directories/Directories'
@@ -47,6 +48,7 @@ function App() {
   const { members, setMembers, form, setForm, loading, setLoading, saving, setSaving,
     accountMember, setAccountMember, accountEditable, setAccountEditable, accountSaving, setAccountSaving } = useFamiliesState()
   const [error, setError] = useState('')
+  const [uploadFeedback, setUploadFeedback] = useState(null)
 
   const { users, setUsers, setUsersLoading, userSuccessMessage, setUserSuccessMessage } = useUsersState()
   const { files, setFiles, folders, setFolders, currentFolder, setCurrentFolder,
@@ -195,24 +197,37 @@ function App() {
 
   async function handleFileUpload(event, conflictAction = null) {
     event?.preventDefault()
-    if (selectedFiles.length === 0) return
+    const safeUploadName = (name) => name.split(/[\\/]/).pop().replace(/[^a-zA-Z0-9._-]/g, '_')
+    const conflictingNames = new Set((uploadConflicts || []).map(safeUploadName))
+    const filesToUpload = conflictAction === 'skip'
+      ? selectedFiles.filter((file) => !conflictingNames.has(safeUploadName(file.name)))
+      : selectedFiles
+    if (filesToUpload.length === 0) {
+      setUploadConflicts(null)
+      setSelectedFiles([])
+      if (fileInputRef.current) fileInputRef.current.value = ''
+      return
+    }
 
     try {
       await ensureAccessToken()
     } catch (err) {
-      setError(err.message || 'Your session expired. Sign in again to upload files.')
+      setUploadFeedback({
+        type: 'error',
+        message: err.message || 'Your session expired. Sign in again to upload files.',
+      })
       return
     }
 
     setUploading(true)
     setError('')
-    const totalSize = selectedFiles.reduce((total, file) => total + file.size, 0)
+    const totalSize = filesToUpload.reduce((total, file) => total + file.size, 0)
     setUploadProgress({ loaded: 0, total: totalSize, percentage: 0, speed: 0 })
 
     const formData = new FormData()
     formData.append('folder', currentFolder)
-    if (conflictAction) formData.append('conflictAction', conflictAction)
-    selectedFiles.forEach((file) => formData.append('files', file))
+    if (conflictAction && conflictAction !== 'skip') formData.append('conflictAction', conflictAction)
+    filesToUpload.forEach((file) => formData.append('files', file))
 
     const xhr = new XMLHttpRequest()
     let lastLoaded = 0
@@ -264,19 +279,26 @@ function App() {
           fileInputRef.current.value = ''
         }
         await loadFiles(currentFolder)
+        setUploadFeedback({
+          type: 'success',
+          message: data.message || `Successfully uploaded ${filesToUpload.length} file${filesToUpload.length === 1 ? '' : 's'} or image${filesToUpload.length === 1 ? '' : 's'}.`,
+        })
       } else {
         if (xhr.status === 409 && Array.isArray(data.conflicts)) {
           setUploadConflicts(data.conflicts)
           return
         }
-        setError(data.message || `Upload failed with status ${xhr.status}`)
+        setUploadFeedback({
+          type: 'error',
+          message: data.message || `Upload failed with status ${xhr.status}`,
+        })
       }
     }
 
     xhr.onerror = () => {
       setUploading(false)
       setUploadProgress(null)
-      setError('File upload failed due to a network error.')
+      setUploadFeedback({ type: 'error', message: 'File or image upload failed due to a network error.' })
     }
 
     xhr.open('POST', '/api/files')
@@ -548,6 +570,13 @@ function App() {
       activeTab={activeTab}
       onTabChange={setActiveTab}
     >
+      {uploadFeedback && (
+        <FeedbackPrompt
+          type={uploadFeedback.type}
+          message={uploadFeedback.message}
+          onClose={() => setUploadFeedback(null)}
+        />
+      )}
       {error && <div className="error-message">{error}</div>}
       {userSuccessMessage && <div className="success-message">{userSuccessMessage}</div>}
 

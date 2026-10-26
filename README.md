@@ -65,7 +65,7 @@ The frontend keeps 15-minute access tokens in memory. A rotating, revocable refr
 
 ## File storage
 
-Files are streamed to a private staging directory and moved into `backend/storage` after upload validation. A request may contain up to 10 files; each file defaults to a 5 GiB maximum, configurable with `MAX_UPLOAD_FILE_SIZE_BYTES`. Directory browsing is paginated on the server, 50 files per page, with server-side filename search and numbered navigation. Direct browser downloads and media previews use short-lived, path-scoped tickets.
+Files are streamed to a private staging directory and moved into `backend/storage` after upload validation. A request may contain up to 100 files; each file defaults to a 5 GiB maximum, configurable with `MAX_UPLOAD_FILE_SIZE_BYTES`. Directory browsing is paginated on the server, 50 files per page, with server-side filename search and numbered navigation. Direct browser downloads and media previews use short-lived, path-scoped tickets.
 
 ## API overview
 

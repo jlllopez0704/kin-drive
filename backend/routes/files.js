@@ -15,7 +15,7 @@ const configuredUploadLimit = Number(process.env.MAX_UPLOAD_FILE_SIZE_BYTES);
 const MAX_UPLOAD_FILE_SIZE = Number.isFinite(configuredUploadLimit) && configuredUploadLimit > 0
     ? configuredUploadLimit
     : 5 * 1024 * 1024 * 1024;
-const MAX_UPLOAD_FILES = 10;
+const MAX_UPLOAD_FILES = 100;
 const PAGE_SIZE = 50;
 const DOWNLOAD_TICKET_TTL_MS = 5 * 60 * 1000;
 const LARGE_VIDEO_SIZE = 500 * 1024 * 1024;

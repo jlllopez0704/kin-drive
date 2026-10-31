@@ -54,6 +54,16 @@ db.exec(`
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     );
     CREATE INDEX IF NOT EXISTS download_tickets_expires_at_idx ON download_tickets(expires_at);
+
+    CREATE TABLE IF NOT EXISTS locks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        path TEXT UNIQUE NOT NULL,
+        type TEXT NOT NULL CHECK(type IN ('folder', 'file')),
+        pin_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS locks_path_idx ON locks(path);
 `);
 
 const userCount = db.prepare('SELECT COUNT(*) AS count FROM users').get().count;

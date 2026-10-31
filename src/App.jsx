@@ -53,7 +53,7 @@ function App() {
   const { users, setUsers, setUsersLoading, userSuccessMessage, setUserSuccessMessage } = useUsersState()
   const { files, setFiles, folders, setFolders, currentFolder, setCurrentFolder,
     filesLoading, setFilesLoading, uploading, setUploading, selectedFiles, setSelectedFiles,
-    fileSearch, setFileSearch, fileFormat, setFileFormat, fileSizeOrder, setFileSizeOrder, filePage, setFilePage, pagination: filePagination, setPagination: setFilePagination,
+    fileSearch, setFileSearch, fileFormat, setFileFormat, fileSizeOrder, setFileSizeOrder, filePage, setFilePage, fileLimit, setFileLimit, pagination: filePagination, setPagination: setFilePagination,
     uploadProgress, setUploadProgress, uploadConflicts, setUploadConflicts,
     setNoteName, noteContent, setNoteContent, noteFile, setNoteFile,
     noteEditing, setNoteEditing, noteSaving, setNoteSaving, showNoteModal, setShowNoteModal,
@@ -103,10 +103,10 @@ function App() {
     }
   }
 
-  async function loadFiles(folderPath = currentFolder, page = filePage, search = fileSearch, format = fileFormat, sizeOrder = fileSizeOrder) {
+  async function loadFiles(folderPath = currentFolder, page = filePage, search = fileSearch, format = fileFormat, sizeOrder = fileSizeOrder, limit = fileLimit) {
     if (!token) return
     try {
-      const data = await directoriesApi.browse(folderPath, page, search, format, sizeOrder)
+      const data = await directoriesApi.browse(folderPath, page, search, format, sizeOrder, limit)
       setFiles(data.files)
       setFolders(data.folders)
       setFilePagination(data.pagination)
@@ -465,13 +465,26 @@ function App() {
     setFileSearch(search)
     setFilePage(1)
     window.clearTimeout(fileSearchTimerRef.current)
-    fileSearchTimerRef.current = window.setTimeout(() => loadFiles(currentFolder, 1, search), 250)
+    fileSearchTimerRef.current = window.setTimeout(() => loadFiles(currentFolder, 1, search, fileFormat, fileSizeOrder, fileLimit), 250)
   }
 
   function handleFilePageChange(page) {
     setFilePage(page)
     setFilesLoading(true)
-    void loadFiles(currentFolder, page, fileSearch, fileFormat, fileSizeOrder)
+    void loadFiles(currentFolder, page, fileSearch, fileFormat, fileSizeOrder, fileLimit)
+  }
+
+  function handleFileLimitChange(limit) {
+    const nextLimit = Number(limit) || 10
+    setFileLimit(nextLimit)
+    setFilePage(1)
+    try {
+      localStorage.setItem('kindrive_file_limit', String(nextLimit))
+    } catch {
+      // ignore
+    }
+    setFilesLoading(true)
+    void loadFiles(currentFolder, 1, fileSearch, fileFormat, fileSizeOrder, nextLimit)
   }
 
   function handleFileFormatChange(format) {
@@ -479,7 +492,7 @@ function App() {
     setFileFormat(format)
     setFilePage(1)
     setFilesLoading(true)
-    void loadFiles(currentFolder, 1, fileSearch, format)
+    void loadFiles(currentFolder, 1, fileSearch, format, fileSizeOrder, fileLimit)
   }
 
   function handleFileSizeOrderChange(sizeOrder) {
@@ -487,11 +500,11 @@ function App() {
     setFileSizeOrder(sizeOrder)
     setFilePage(1)
     setFilesLoading(true)
-    void loadFiles(currentFolder, 1, fileSearch, fileFormat, sizeOrder)
+    void loadFiles(currentFolder, 1, fileSearch, fileFormat, sizeOrder, fileLimit)
   }
 
-  async function getDownloadUrl(path) {
-    const ticket = await directoriesApi.downloadTicket(path)
+  async function getDownloadUrl(path, pin) {
+    const ticket = await directoriesApi.downloadTicket(path, pin)
     return ticket.url
   }
 
@@ -501,6 +514,9 @@ function App() {
     return (
       <main className="app login-container">
         <div className="login-card">
+          <div className="login-logo-mark">
+            <img src="/kindrive-icon.png" alt="KinDrive" className="login-logo-img" />
+          </div>
           <p className="eyebrow">WELCOME TO</p>
           <h1>KinDrive</h1>
           <p className="subtitle">Sign in to access your family space & storage</p>
@@ -597,7 +613,7 @@ function App() {
         visible={activeTab === 'all' || activeTab === 'storage'} files={files} folders={folders}
         currentFolder={currentFolder} setCurrentFolder={setCurrentFolder} filesLoading={filesLoading}
         setFilesLoading={setFilesLoading} loadFiles={loadFiles} error={error}
-        pagination={filePagination} page={filePage} search={fileSearch}
+        pagination={filePagination} page={filePage} limit={fileLimit} onLimitChange={handleFileLimitChange} search={fileSearch}
         onSearchChange={handleFileSearch} fileFormat={fileFormat}
         onFileFormatChange={handleFileFormatChange} fileSizeOrder={fileSizeOrder}
         onFileSizeOrderChange={handleFileSizeOrderChange} onPageChange={handleFilePageChange}

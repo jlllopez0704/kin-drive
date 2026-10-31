@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const db = require('../database/database');
 const { createOpaqueToken, hashToken } = require('../utils/tokens');
+const { hashPassword, verifyPassword } = require('../utils/auth');
 
 const router = express.Router();
 
@@ -145,6 +146,9 @@ router.get('/browse', (req, res) => {
     }
 
     try {
+        const lockRows = db.prepare('SELECT path FROM locks').all();
+        const lockedPaths = new Set(lockRows.map((r) => r.path));
+
         const entries = fs.readdirSync(directory, { withFileTypes: true });
         const matchingFiles = entries
             .filter((entry) => entry.isFile())
@@ -159,7 +163,8 @@ router.get('/browse', (req, res) => {
                     size: stats.size,
                     created_at: stats.birthtime,
                     updated_at: stats.mtime,
-                    url: `/api/files/item?path=${encodeURIComponent(relativePath)}`
+                    url: `/api/files/item?path=${encodeURIComponent(relativePath)}`,
+                    isLocked: lockedPaths.has(relativePath)
                 };
             })
             .filter((file) => !req.query.search || file.name.toLowerCase().includes(String(req.query.search).toLowerCase()))
@@ -197,10 +202,14 @@ router.get('/browse', (req, res) => {
 
         const folders = entries
             .filter((entry) => entry.isDirectory() && entry.name !== '.uploads')
-            .map((entry) => ({
-                name: entry.name,
-                path: currentFolder ? `${currentFolder}/${entry.name}` : entry.name
-            }))
+            .map((entry) => {
+                const folderPath = currentFolder ? `${currentFolder}/${entry.name}` : entry.name;
+                return {
+                    name: entry.name,
+                    path: folderPath,
+                    isLocked: lockedPaths.has(folderPath)
+                };
+            })
             .sort((a, b) => a.name.localeCompare(b.name));
 
         res.json({
@@ -288,8 +297,23 @@ router.patch('/folders', (req, res) => {
     }
 
     try {
+        const newFolderPath = parent ? `${parent}/${name}` : name;
         fs.renameSync(sourceDirectory, path.join(parentDirectory, name));
-        res.json({ message: 'Folder renamed successfully.', folder: { name, path: parent ? `${parent}/${name}` : name } });
+
+        try {
+            const oldPrefix = `${folder}/`;
+            const newPrefix = `${newFolderPath}/`;
+            db.prepare('UPDATE locks SET path = ? WHERE path = ?').run(newFolderPath, folder);
+            const childLocks = db.prepare('SELECT id, path FROM locks WHERE path LIKE ?').all(`${oldPrefix}%`);
+            for (const cl of childLocks) {
+                const updatedPath = newPrefix + cl.path.slice(oldPrefix.length);
+                db.prepare('UPDATE locks SET path = ? WHERE id = ?').run(updatedPath, cl.id);
+            }
+        } catch {
+            // ignore lock migration errors
+        }
+
+        res.json({ message: 'Folder renamed successfully.', folder: { name, path: newFolderPath } });
     } catch (err) {
         if (err.code === 'EEXIST') return res.status(409).json({ message: 'A folder with that name already exists.' });
         res.status(500).json({ message: `Failed to rename folder: ${err.message}` });
@@ -304,6 +328,11 @@ router.delete('/folders', (req, res) => {
 
     try {
         fs.rmSync(directory, { recursive: true, force: false });
+        try {
+            db.prepare('DELETE FROM locks WHERE path = ? OR path LIKE ?').run(folder, `${folder}/%`);
+        } catch {
+            // ignore
+        }
         res.json({ message: 'Folder deleted successfully.', path: folder });
     } catch (err) {
         res.status(500).json({ message: `Failed to delete folder: ${err.message}` });
@@ -410,6 +439,15 @@ router.post('/', (req, res) => {
 router.post('/download-ticket', (req, res) => {
     const filePath = typeof req.body.path === 'string' ? req.body.path : '';
     if (!resolveStorageFile(filePath)) return res.status(404).json({ message: 'File not found.' });
+
+    const lock = db.prepare('SELECT pin_hash FROM locks WHERE path = ?').get(filePath);
+    if (lock) {
+        const pin = req.body.pin;
+        if (!pin || !verifyPassword(pin, lock.pin_hash)) {
+            return res.status(403).json({ message: 'This file is locked. PIN verification required.', requiresPin: true });
+        }
+    }
+
     const ticket = createOpaqueToken();
     const expiresAt = Date.now() + DOWNLOAD_TICKET_TTL_MS;
     db.prepare('INSERT INTO download_tickets (token_hash, user_id, file_path, expires_at) VALUES (?, ?, ?, ?)')
@@ -470,6 +508,11 @@ router.delete('/item', (req, res) => {
 
     try {
         fs.unlinkSync(filePath);
+        try {
+            db.prepare('DELETE FROM locks WHERE path = ?').run(req.query.path);
+        } catch {
+            // ignore
+        }
         res.json({ message: 'File deleted successfully.', path: req.query.path });
     } catch (err) {
         res.status(500).json({ message: `Failed to delete file: ${err.message}` });
@@ -505,6 +548,103 @@ router.delete('/:filename', (req, res) => {
     } catch (err) {
         res.status(500).json({ message: `Failed to delete file: ${err.message}` });
     }
+});
+
+// POST /api/files/lock - Set or update a 6-digit PIN lock on a folder or file
+router.post('/lock', (req, res) => {
+    const { path: itemPath, type, pin } = req.body;
+    if (typeof itemPath !== 'string' || !itemPath.trim()) {
+        return res.status(400).json({ message: 'A valid path is required.' });
+    }
+    if (type !== 'folder' && type !== 'file') {
+        return res.status(400).json({ message: 'Type must be either "folder" or "file".' });
+    }
+    if (typeof pin !== 'string' || !/^\d{6}$/.test(pin)) {
+        return res.status(400).json({ message: 'PIN must be exactly 6 digits.' });
+    }
+
+    const trimmedPath = itemPath.trim();
+    if (type === 'folder') {
+        const resolved = resolveStorageDirectory(trimmedPath);
+        if (!resolved) {
+            return res.status(404).json({ message: 'Folder not found.' });
+        }
+    } else {
+        const resolved = resolveStorageFile(trimmedPath);
+        if (!resolved) {
+            return res.status(404).json({ message: 'File not found.' });
+        }
+    }
+
+    const pinHash = hashPassword(pin);
+    try {
+        db.prepare(`
+            INSERT INTO locks (path, type, pin_hash, updated_at)
+            VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+            ON CONFLICT(path) DO UPDATE SET
+                pin_hash = excluded.pin_hash,
+                type = excluded.type,
+                updated_at = excluded.updated_at
+        `).run(trimmedPath, type, pinHash);
+
+        res.json({
+            success: true,
+            message: 'Lock PIN saved successfully.',
+            path: trimmedPath,
+            isLocked: true
+        });
+    } catch (err) {
+        res.status(500).json({ message: `Failed to save lock: ${err.message}` });
+    }
+});
+
+// POST /api/files/verify-pin - Verify 6-digit PIN for a locked folder or file
+router.post('/verify-pin', (req, res) => {
+    const { path: itemPath, pin } = req.body;
+    if (typeof itemPath !== 'string' || !itemPath.trim()) {
+        return res.status(400).json({ message: 'A valid path is required.' });
+    }
+    if (typeof pin !== 'string' || !/^\d{6}$/.test(pin)) {
+        return res.status(400).json({ message: 'PIN must be exactly 6 digits.' });
+    }
+
+    const trimmedPath = itemPath.trim();
+    const lock = db.prepare('SELECT pin_hash FROM locks WHERE path = ?').get(trimmedPath);
+    if (!lock) {
+        return res.json({ success: true, verified: true, isLocked: false });
+    }
+
+    const isValid = verifyPassword(pin, lock.pin_hash);
+    if (!isValid) {
+        return res.status(401).json({ success: false, verified: false, message: 'Incorrect PIN.' });
+    }
+
+    res.json({ success: true, verified: true, isLocked: true });
+});
+
+// POST /api/files/unlock - Remove lock using 6-digit PIN
+router.post('/unlock', (req, res) => {
+    const { path: itemPath, pin } = req.body;
+    if (typeof itemPath !== 'string' || !itemPath.trim()) {
+        return res.status(400).json({ message: 'A valid path is required.' });
+    }
+    const trimmedPath = itemPath.trim();
+    const lock = db.prepare('SELECT pin_hash FROM locks WHERE path = ?').get(trimmedPath);
+    if (!lock) {
+        return res.json({ success: true, message: 'Item is not locked.', isLocked: false });
+    }
+
+    if (typeof pin !== 'string' || !/^\d{6}$/.test(pin)) {
+        return res.status(400).json({ message: 'PIN must be exactly 6 digits.' });
+    }
+
+    const isValid = verifyPassword(pin, lock.pin_hash);
+    if (!isValid) {
+        return res.status(401).json({ success: false, message: 'Incorrect PIN.' });
+    }
+
+    db.prepare('DELETE FROM locks WHERE path = ?').run(trimmedPath);
+    res.json({ success: true, message: 'Lock removed successfully.', isLocked: false });
 });
 
 module.exports = router;

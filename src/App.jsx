@@ -6,6 +6,7 @@ import { FeedbackPrompt } from "@/components/ui/FeedbackPrompt"
 import Families from './features/families/Families'
 import AddFamilyMember from './features/families/AddFamilyMember'
 import Directories from './features/directories/Directories'
+import Movies from './features/movies/Movies'
 import './App.css'
 import { Input } from "@/components/ui/input"
 import { useAuth } from '@/features/auth/useAuth'
@@ -62,6 +63,7 @@ function App() {
   const fileSearchTimerRef = useRef(null)
 
   const [activeTab, setActiveTab] = useState('all')
+  const [moviesCount, setMoviesCount] = useState(0)
 
   useEffect(() => {
     const clearExpiredSessionData = () => {
@@ -174,7 +176,6 @@ function App() {
     try {
       await directoriesApi.updateText(noteFile.path, noteContent)
       setNoteEditing(false)
-      setShowNoteModal(false)
       await loadFiles(currentFolder)
     } catch (err) {
       setError(err.message || 'Failed to update note.')
@@ -572,6 +573,7 @@ function App() {
       { id: 'members', label: 'Family Members', icon: '👨‍👩‍👧‍👦', count: members.length },
       { id: 'add-member', label: 'Add Member', icon: '➕' },
     ] : []),
+    { id: 'movies', label: 'Movies', icon: '🎬', count: moviesCount },
     { id: 'storage', label: 'Storage', icon: '📁', count: filePagination.total },
   ]
 
@@ -608,6 +610,11 @@ function App() {
         setAccountMember={setAccountMember} accountSaving={accountSaving} onSaveAccount={saveAccount}
         onResetPassword={resetAccountPassword}
       />
+      <Movies
+        visible={activeTab === 'all' || activeTab === 'movies'}
+        currentUser={currentUser}
+        onCountChange={setMoviesCount}
+      />
       <Directories
         key={currentFolder}
         visible={activeTab === 'all' || activeTab === 'storage'} files={files} folders={folders}
@@ -621,7 +628,10 @@ function App() {
         showNoteModal={showNoteModal} textFile={noteFile} textContent={noteContent}
         setTextContent={setNoteContent} isTextEditing={noteEditing} setTextEditing={setNoteEditing}
         isTextSaving={noteSaving} onUpdateNote={handleUpdateNote}
-        onCloseTextFile={() => setShowNoteModal(false)}
+        onCloseTextFile={() => {
+          setShowNoteModal(false);
+          setNoteEditing(false);
+        }}
         selectedFiles={selectedFiles} setSelectedFiles={setSelectedFiles} uploading={uploading}
         uploadProgress={uploadProgress} fileInputRef={fileInputRef} onUpload={handleFileUpload}
         uploadConflicts={uploadConflicts} onResolveUploadConflict={(action) => handleFileUpload(null, action)}

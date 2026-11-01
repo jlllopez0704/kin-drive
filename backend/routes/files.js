@@ -12,6 +12,7 @@ const router = express.Router();
 
 const storageDir = path.resolve(__dirname, '..', 'storage');
 const stagingDir = path.join(storageDir, '.uploads');
+const moviesDir = path.join(storageDir, 'Movies');
 const configuredUploadLimit = Number(process.env.MAX_UPLOAD_FILE_SIZE_BYTES);
 const MAX_UPLOAD_FILE_SIZE = Number.isFinite(configuredUploadLimit) && configuredUploadLimit > 0
     ? configuredUploadLimit
@@ -54,6 +55,9 @@ if (!fs.existsSync(storageDir)) {
     fs.mkdirSync(storageDir, { recursive: true });
 }
 fs.mkdirSync(stagingDir, { recursive: true });
+if (!fs.existsSync(moviesDir)) {
+    fs.mkdirSync(moviesDir, { recursive: true });
+}
 
 function resolveStorageDirectory(relativePath = '') {
     if (typeof relativePath !== 'string') {

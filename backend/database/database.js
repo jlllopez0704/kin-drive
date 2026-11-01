@@ -28,6 +28,9 @@ if (!userColumns.includes('role')) {
 if (!userColumns.includes('auth_version')) {
     db.exec('ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0');
 }
+if (!userColumns.includes('last_login_at')) {
+    db.exec('ALTER TABLE users ADD COLUMN last_login_at INTEGER NOT NULL DEFAULT 0');
+}
 db.prepare("UPDATE users SET role = 'administrator' WHERE role = 'admin'").run();
 db.prepare("UPDATE users SET role = 'standard' WHERE role = 'user'").run();
 

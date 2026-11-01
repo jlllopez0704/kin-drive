@@ -19,7 +19,7 @@ export function AppHeader({
       <div className="app-header-left">
         <div className="app-brand">
           <div className="brand-logo-mark">
-            <span className="brand-icon">🏡</span>
+            <img src="/kindrive-icon.png" alt="KinDrive" className="brand-logo-img" />
           </div>
           <div className="brand-text">
             <div className="brand-badge-row">

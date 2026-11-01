@@ -28,6 +28,9 @@ if (!userColumns.includes('role')) {
 if (!userColumns.includes('auth_version')) {
     db.exec('ALTER TABLE users ADD COLUMN auth_version INTEGER NOT NULL DEFAULT 0');
 }
+if (!userColumns.includes('last_login_at')) {
+    db.exec('ALTER TABLE users ADD COLUMN last_login_at INTEGER NOT NULL DEFAULT 0');
+}
 db.prepare("UPDATE users SET role = 'administrator' WHERE role = 'admin'").run();
 db.prepare("UPDATE users SET role = 'standard' WHERE role = 'user'").run();
 
@@ -54,6 +57,16 @@ db.exec(`
         created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     );
     CREATE INDEX IF NOT EXISTS download_tickets_expires_at_idx ON download_tickets(expires_at);
+
+    CREATE TABLE IF NOT EXISTS locks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        path TEXT UNIQUE NOT NULL,
+        type TEXT NOT NULL CHECK(type IN ('folder', 'file')),
+        pin_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS locks_path_idx ON locks(path);
 `);
 
 const userCount = db.prepare('SELECT COUNT(*) AS count FROM users').get().count;

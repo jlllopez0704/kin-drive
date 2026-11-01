@@ -26,7 +26,38 @@ function verifyPassword(password, storedHash) {
     return crypto.timingSafeEqual(Buffer.from(key, 'hex'), Buffer.from(hashToVerify, 'hex'));
 }
 
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Check if a login session has expired.
+ * A session expires if:
+ * 1. It is missing or 0.
+ * 2. At least 24 hours (1 day) have elapsed.
+ * 3. The login calendar date is not the same as today's date (calendar day rollover).
+ * 4. Clock anomaly (now < lastLoginAt).
+ * @param {number} lastLoginAt - Timestamp in ms of user's last login
+ * @param {number} [now=Date.now()]
+ * @returns {boolean}
+ */
+function isLoginSessionExpired(lastLoginAt, now = Date.now()) {
+    if (!lastLoginAt || typeof lastLoginAt !== 'number' || lastLoginAt <= 0) {
+        return true;
+    }
+    if (now < lastLoginAt || now - lastLoginAt >= ONE_DAY_MS) {
+        return true;
+    }
+    const loginDate = new Date(lastLoginAt);
+    const currentDate = new Date(now);
+    const sameLocalDate = (
+        loginDate.getFullYear() === currentDate.getFullYear() &&
+        loginDate.getMonth() === currentDate.getMonth() &&
+        loginDate.getDate() === currentDate.getDate()
+    );
+    return !sameLocalDate;
+}
+
 module.exports = {
     hashPassword,
-    verifyPassword
+    verifyPassword,
+    isLoginSessionExpired
 };

@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS users (
     name TEXT,
     role TEXT NOT NULL DEFAULT 'standard',
     auth_version INTEGER NOT NULL DEFAULT 0,
+    last_login_at INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
@@ -36,5 +37,15 @@ CREATE TABLE IF NOT EXISTS download_tickets (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
+CREATE TABLE IF NOT EXISTS locks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    path TEXT UNIQUE NOT NULL,
+    type TEXT NOT NULL CHECK(type IN ('folder', 'file')),
+    pin_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
 CREATE INDEX IF NOT EXISTS refresh_tokens_user_id_idx ON refresh_tokens(user_id);
 CREATE INDEX IF NOT EXISTS download_tickets_expires_at_idx ON download_tickets(expires_at);
+CREATE INDEX IF NOT EXISTS locks_path_idx ON locks(path);

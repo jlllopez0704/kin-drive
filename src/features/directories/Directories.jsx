@@ -1,16 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Download,
+  Eye,
   FileText,
+  FolderInput,
   FolderPlus,
+  Lock,
+  MoreVertical,
+  Play,
   RefreshCw,
   Trash2,
+  Unlock,
   Upload,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
+import { PinModal } from "@/components/ui/PinModal";
+import { FeedbackPrompt } from "@/components/ui/FeedbackPrompt";
+import { directoriesApi } from "./api";
 import {
   Select,
   SelectContent,
@@ -49,8 +58,10 @@ export default function Directories({
   showNoteModal,
   onCloseTextFile,
   onGetDownloadUrl,
-  pagination,
-  page,
+  pagination = { page: 1, pageSize: 10, total: 0, totalPages: 0 },
+  page = 1,
+  limit = 10,
+  onLimitChange,
   search,
   onSearchChange,
   fileFormat,
@@ -72,14 +83,92 @@ export default function Directories({
   const [noteContent, setNoteContent] = useState("");
   const [folderContextMenu, setFolderContextMenu] = useState(null);
   const folderContextMenuRef = useRef(null);
+  const [fileActionMenu, setFileActionMenu] = useState(null);
+  const fileActionMenuRef = useRef(null);
   const [noteTargetFolder, setNoteTargetFolder] = useState("");
   const [preview, setPreview] = useState(null);
   const [selectedFilesByPath, setSelectedFilesByPath] = useState({});
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [uploadConflictAction, setUploadConflictAction] = useState("skip");
-  useEffect(() => {
-    if (uploadConflicts) setUploadConflictAction("skip");
-  }, [uploadConflicts]);
+  const [pinModal, setPinModal] = useState({
+    open: false,
+    mode: "set-lock",
+    target: null,
+    type: "folder",
+    title: "",
+    description: "",
+    actionLabel: "Save Lock PIN",
+    onSuccessAction: null,
+  });
+  const [moveTarget, setMoveTarget] = useState(null);
+  const [availableFolders, setAvailableFolders] = useState([]);
+  const [loadingFolders, setLoadingFolders] = useState(false);
+  const [selectedDestination, setSelectedDestination] = useState(null);
+  const [isMoving, setIsMoving] = useState(false);
+  const [moveFeedback, setMoveFeedback] = useState(null);
+
+  const handleOpenMoveModal = async (filesToMove) => {
+    setMoveTarget({ files: filesToMove });
+    setSelectedDestination(null);
+    setLoadingFolders(true);
+    try {
+      const folderList = await directoriesApi.getFolders();
+      setAvailableFolders(folderList || []);
+    } catch (err) {
+      console.error("Failed to load folders:", err);
+      setMoveFeedback({
+        type: "error",
+        message: err.message || "Failed to load available folders.",
+      });
+    } finally {
+      setLoadingFolders(false);
+    }
+  };
+
+  const handleConfirmMove = async () => {
+    if (!moveTarget?.files?.length || !selectedDestination) return;
+    setIsMoving(true);
+    try {
+      const paths = moveTarget.files.map((f) => f.path);
+      await directoriesApi.moveFiles(paths, selectedDestination.path);
+      const destName = selectedDestination.isRoot ? "Storage" : selectedDestination.name;
+
+      setMoveTarget(null);
+      setSelectedDestination(null);
+      setSelectedFilesByPath({});
+
+      await loadFiles(currentFolder, page, search);
+
+      setMoveFeedback({
+        type: "success",
+        message: `Successfully moved to "${destName}"`,
+      });
+    } catch (err) {
+      setMoveFeedback({
+        type: "error",
+        message: err.message || "Failed to move file.",
+      });
+    } finally {
+      setIsMoving(false);
+    }
+  };
+  const [internalLimit, setInternalLimit] = useState(limit || 10);
+  const activeLimit = limit ?? internalLimit;
+  const handleLimitChange = (newLimit) => {
+    const parsed = Number(newLimit) || 10;
+    if (onLimitChange) {
+      onLimitChange(parsed);
+    } else {
+      setInternalLimit(parsed);
+    }
+  };
+  const [prevConflicts, setPrevConflicts] = useState(uploadConflicts);
+  if (uploadConflicts !== prevConflicts) {
+    setPrevConflicts(uploadConflicts);
+    if (uploadConflicts) {
+      setUploadConflictAction("skip");
+    }
+  }
   useEffect(() => {
     if (!folderContextMenu) return undefined;
 
@@ -96,8 +185,58 @@ export default function Directories({
       document.removeEventListener("keydown", dismiss);
     };
   }, [folderContextMenu]);
+
+  useEffect(() => {
+    if (!fileActionMenu) return undefined;
+
+    const dismiss = (event) => {
+      if (event.type === "keydown" && event.key !== "Escape") return;
+      if (event.type === "pointerdown" && fileActionMenuRef.current?.contains(event.target)) return;
+      setFileActionMenu(null);
+    };
+
+    const handleScroll = (event) => {
+      if (fileActionMenuRef.current?.contains(event.target)) return;
+      setFileActionMenu(null);
+    };
+
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", dismiss);
+    window.addEventListener("scroll", handleScroll, true);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", dismiss);
+      window.removeEventListener("scroll", handleScroll, true);
+    };
+  }, [fileActionMenu]);
+
+  const handleActionMenuToggle = (event, file) => {
+    event.stopPropagation();
+    if (fileActionMenu?.file?.path === file.path) {
+      setFileActionMenu(null);
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const menuWidth = 160;
+    let left = rect.right - menuWidth;
+    if (left < 10) left = 10;
+    let top = rect.bottom + 4;
+    if (top + 270 > window.innerHeight) {
+      top = Math.max(10, rect.top - 240);
+    }
+    setFileActionMenu({
+      file,
+      x: left,
+      y: top,
+    });
+  };
   if (!visible) return null;
-  const matching = files;
+  const totalFiles = pagination?.total ?? files?.length ?? 0;
+  const isClientPaginated = files.length > activeLimit;
+  const matching = isClientPaginated
+    ? files.slice((page - 1) * activeLimit, page * activeLimit)
+    : files;
+  const totalPages = pagination?.totalPages ?? (Math.ceil(totalFiles / activeLimit) || 1);
   const selectedFilesForActions = Object.values(selectedFilesByPath);
   const allVisibleSelected =
     matching.length > 0 &&
@@ -115,9 +254,122 @@ export default function Directories({
         ? Object.fromEntries(Object.entries(selected).filter(([filePath]) => !matching.some((file) => file.path === filePath)))
         : { ...selected, ...Object.fromEntries(matching.map((file) => [file.path, file])) },
     );
-  const openFile = async (file, download = false, inline = false) => {
+  const handleFolderLock = (folder) => {
+    setFolderContextMenu(null);
+    if (folder.isLocked) {
+      setPinModal({
+        open: true,
+        mode: "unlock",
+        target: folder,
+        type: "folder",
+        title: `Remove Lock: "${folder.name}"`,
+        description: "Enter your 6-digit PIN to remove the lock password.",
+        actionLabel: "Remove Lock",
+        onSuccessAction: null,
+      });
+    } else {
+      setPinModal({
+        open: true,
+        mode: "set-lock",
+        target: folder,
+        type: "folder",
+        title: `Set Lock: "${folder.name}"`,
+        description: "Set a 6-digit numeric PIN password for this folder.",
+        actionLabel: "Save Lock PIN",
+        onSuccessAction: null,
+      });
+    }
+  };
+
+  const handleFileLock = (file) => {
+    if (file.isLocked) {
+      setPinModal({
+        open: true,
+        mode: "unlock",
+        target: file,
+        type: "file",
+        title: `Remove Lock: "${file.name}"`,
+        description: "Enter your 6-digit PIN to remove the lock password.",
+        actionLabel: "Remove Lock",
+        onSuccessAction: null,
+      });
+    } else {
+      setPinModal({
+        open: true,
+        mode: "set-lock",
+        target: file,
+        type: "file",
+        title: `Set Lock: "${file.name}"`,
+        description: "Set a 6-digit numeric PIN password for this file.",
+        actionLabel: "Save Lock PIN",
+        onSuccessAction: null,
+      });
+    }
+  };
+
+  const handleOpenFolder = (folder) => {
+    if (folder.isLocked) {
+      setPinModal({
+        open: true,
+        mode: "verify-open",
+        target: folder,
+        type: "folder",
+        title: `Locked Folder: "${folder.name}"`,
+        description: "This folder is locked. Enter the 6-digit PIN to open it.",
+        actionLabel: "Open Folder",
+        onSuccessAction: () => {
+          setCurrentFolder(folder.path);
+          setFilesLoading(true);
+          loadFiles(folder.path, 1, search);
+        },
+      });
+      return;
+    }
+    setCurrentFolder(folder.path);
+    setFilesLoading(true);
+    loadFiles(folder.path, 1, search);
+  };
+
+  const executeFileAction = (file, actionFn) => {
+    if (file.isLocked) {
+      setPinModal({
+        open: true,
+        mode: "verify-open",
+        target: file,
+        type: "file",
+        title: `Locked File: "${file.name}"`,
+        description: "This file is locked. Enter the 6-digit PIN to access it.",
+        actionLabel: "Confirm & Open",
+        onSuccessAction: (pin) => {
+          actionFn(pin);
+        },
+      });
+      return;
+    }
+    actionFn();
+  };
+
+  const handlePinConfirm = async (pin) => {
+    if (!pinModal.target) return;
+    const { mode, target, type, onSuccessAction } = pinModal;
+
+    if (mode === "set-lock") {
+      await directoriesApi.lockItem(target.path, type, pin);
+      await loadFiles(currentFolder, page, search);
+    } else if (mode === "unlock") {
+      await directoriesApi.unlockItem(target.path, pin);
+      await loadFiles(currentFolder, page, search);
+    } else if (mode === "verify-open") {
+      await directoriesApi.verifyPin(target.path, pin);
+      if (onSuccessAction) {
+        onSuccessAction(pin);
+      }
+    }
+  };
+
+  const openFile = async (file, download = false, inline = false, pin = null) => {
     try {
-      const ticketUrl = await onGetDownloadUrl(file.path);
+      const ticketUrl = await onGetDownloadUrl(file.path, pin);
       const url = ticketUrl && inline ? `${ticketUrl}${ticketUrl.includes("?") ? "&" : "?"}inline=true` : ticketUrl;
       if (!url) return;
       if (download) window.location.assign(url);
@@ -126,9 +378,9 @@ export default function Directories({
       console.error("Unable to open file:", error);
     }
   };
-  const previewFile = async (file) => {
+  const previewFile = async (file, pin = null) => {
     try {
-      const url = await onGetDownloadUrl(file.path);
+      const url = await onGetDownloadUrl(file.path, pin);
       if (url) setPreview({ ...file, url });
     } catch (error) {
       console.error("Unable to preview file:", error);
@@ -160,7 +412,7 @@ export default function Directories({
       <div className="section-heading">
         <div>
           <h2>
-            Storage ({pagination.total} {pagination.total === 1 ? "file" : "files"})
+            Storage ({totalFiles} {totalFiles === 1 ? "file" : "files"})
           </h2>
           <nav className="storage-breadcrumbs">
             <Button
@@ -481,12 +733,16 @@ export default function Directories({
                 }}
                 onClick={() => {
                   setFolderContextMenu(null);
-                  setCurrentFolder(folder.path);
-                  setFilesLoading(true);
-                  loadFiles(folder.path, 1, search);
+                  handleOpenFolder(folder);
                 }}
               >
-                📁 <span className="folder-name">{folder.name}</span>
+                <span className="folder-icon">📁</span>
+                <span className="folder-name">{folder.name}</span>
+                {folder.isLocked && (
+                  <span className="folder-lock-badge" title="Folder is locked with PIN">
+                    <Lock size={14} />
+                  </span>
+                )}
               </Button>
             ))}
           </div>
@@ -499,6 +755,32 @@ export default function Directories({
               >
                 <Button
                   type="button"
+                  onClick={() => {
+                    handleFolderLock(folderContextMenu.folder);
+                  }}
+                >
+                  {folderContextMenu.folder.isLocked ? (
+                    <>
+                      <Unlock size={14} className="inline mr-1.5" /> Unlock folder
+                    </>
+                  ) : (
+                    <>
+                      <Lock size={14} className="inline mr-1.5" /> Lock folder
+                    </>
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    const targetFolder = folderContextMenu.folder;
+                    setFolderContextMenu(null);
+                    handleOpenFolder(targetFolder);
+                  }}
+                >
+                  Open folder
+                </Button>
+                <Button
+                  type="button"
                   className="delete-button"
                   onClick={() => {
                     setDeleteTarget({ type: "folder", folder: folderContextMenu.folder });
@@ -507,20 +789,9 @@ export default function Directories({
                 >
                   Delete folder
                 </Button>
-                <Button
-                  type="button"
-                  onClick={() => {
-                    setCurrentFolder(folderContextMenu.folder.path);
-                    setFilesLoading(true);
-                    loadFiles(folderContextMenu.folder.path, 1, search);
-                    setFolderContextMenu(null);
-                  }}
-                >
-                  Open folder
-                </Button>
               </div>
           )}
-          {(pagination.total > 0 || search || fileFormat) && (
+          {(totalFiles > 0 || search || fileFormat) && (
             <div className="file-table-filters mt-4">
               <Input
                 className="file-name-search-input"
@@ -561,6 +832,13 @@ export default function Directories({
           {selectedFilesForActions.length > 0 && (
             <div className="bulk-file-actions">
               <span>{selectedFilesForActions.length} selected</span>
+              <Button
+                type="button"
+                className="secondary-button"
+                onClick={() => handleOpenMoveModal(selectedFilesForActions)}
+              >
+                <FolderInput size={16} /> Move selected
+              </Button>
               <Button
                 type="button"
                 className="secondary-button"
@@ -612,13 +890,23 @@ export default function Directories({
                       />
                     </td>
                     <td>
-                      <a
-                        href={file.url}
-                        onClick={(event) => { event.preventDefault(); openFile(file); }}
-                        className="file-link"
-                      >
-                        {file.name}
-                      </a>
+                      <div className="flex items-center">
+                        {file.isLocked && (
+                          <span className="file-lock-badge" title="File is locked with PIN">
+                            <Lock size={14} />
+                          </span>
+                        )}
+                        <a
+                          href={file.url}
+                          onClick={(event) => {
+                            event.preventDefault();
+                            executeFileAction(file, (pin) => openFile(file, false, false, pin));
+                          }}
+                          className="file-link"
+                        >
+                          {file.name}
+                        </a>
+                      </div>
                     </td>
                     <td>{formatFileType(file)}</td>
                     <td>{formatFileSize(file.size)}</td>
@@ -629,55 +917,14 @@ export default function Directories({
                     </td>
                     <td>
                       <div className="table-actions">
-                        {isVideoFile(file) && (
-                          <Button
-                            type="button"
-                            className="secondary-button"
-                            onClick={() => previewFile(file)}
-                          >
-                            Play
-                          </Button>
-                        )}
-                        {previewType(file) === "pdf" ? (
-                          <Button
-                            type="button"
-                            className="secondary-button"
-                            onClick={() => openFile(file, false, true)}
-                          >
-                            View
-                          </Button>
-                        ) : previewType(file) === "image" && (
-                          <Button
-                            type="button"
-                            className="secondary-button"
-                            onClick={() => previewFile(file)}
-                          >
-                            View
-                          </Button>
-                        )}
-                        {file.name.toLowerCase().endsWith(".txt") && (
-                          <Button
-                            type="button"
-                            className="secondary-button"
-                            onClick={() => onOpenTextFile(file)}
-                          >
-                            View
-                          </Button>
-                        )}
-                        <a
-                          href={file.url}
-                          onClick={(event) => { event.preventDefault(); openFile(file, true); }}
-                          className="download-link"
-                          download
-                        >
-                          Download
-                        </a>
                         <Button
                           type="button"
-                          className="delete-button"
-                          onClick={() => setDeleteTarget({ type: "files", files: [file] })}
+                          className="file-action-trigger"
+                          aria-label={`Actions for ${file.name}`}
+                          data-active={fileActionMenu?.file?.path === file.path}
+                          onClick={(e) => handleActionMenuToggle(e, file)}
                         >
-                          Delete
+                          <MoreVertical size={16} />
                         </Button>
                       </div>
                     </td>
@@ -686,13 +933,158 @@ export default function Directories({
               </tbody>
             </table>
           </div>
-          {pagination.totalPages > 1 && (
+          {fileActionMenu && (
+            <div
+              ref={fileActionMenuRef}
+              className="file-dropdown-menu"
+              style={{ left: fileActionMenu.x, top: fileActionMenu.y }}
+              onContextMenu={(event) => event.preventDefault()}
+            >
+              {isVideoFile(fileActionMenu.file) && (
+                <button
+                  type="button"
+                  className="file-dropdown-item"
+                  onClick={() => {
+                    const targetFile = fileActionMenu.file;
+                    setFileActionMenu(null);
+                    executeFileAction(targetFile, (pin) => previewFile(targetFile, pin));
+                  }}
+                >
+                  <Play size={15} /> Play
+                </button>
+              )}
+              {previewType(fileActionMenu.file) === "pdf" && (
+                <button
+                  type="button"
+                  className="file-dropdown-item"
+                  onClick={() => {
+                    const targetFile = fileActionMenu.file;
+                    setFileActionMenu(null);
+                    executeFileAction(targetFile, (pin) => openFile(targetFile, false, true, pin));
+                  }}
+                >
+                  <Eye size={15} /> View
+                </button>
+              )}
+              {previewType(fileActionMenu.file) === "image" && (
+                <button
+                  type="button"
+                  className="file-dropdown-item"
+                  onClick={() => {
+                    const targetFile = fileActionMenu.file;
+                    setFileActionMenu(null);
+                    executeFileAction(targetFile, (pin) => previewFile(targetFile, pin));
+                  }}
+                >
+                  <Eye size={15} /> View
+                </button>
+              )}
+              {fileActionMenu.file.name.toLowerCase().endsWith(".txt") && (
+                <button
+                  type="button"
+                  className="file-dropdown-item"
+                  onClick={() => {
+                    const targetFile = fileActionMenu.file;
+                    setFileActionMenu(null);
+                    executeFileAction(targetFile, () => onOpenTextFile(targetFile));
+                  }}
+                >
+                  <FileText size={15} /> View
+                </button>
+              )}
+              <button
+                type="button"
+                className="file-dropdown-item"
+                onClick={() => {
+                  const targetFile = fileActionMenu.file;
+                  setFileActionMenu(null);
+                  executeFileAction(targetFile, (pin) => openFile(targetFile, true, false, pin));
+                }}
+              >
+                <Download size={15} /> Download
+              </button>
+              <button
+                type="button"
+                className="file-dropdown-item"
+                onClick={() => {
+                  const targetFile = fileActionMenu.file;
+                  setFileActionMenu(null);
+                  handleFileLock(targetFile);
+                }}
+              >
+                {fileActionMenu.file.isLocked ? (
+                  <>
+                    <Unlock size={15} /> Unlock
+                  </>
+                ) : (
+                  <>
+                    <Lock size={15} /> Lock
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                className="file-dropdown-item"
+                onClick={() => {
+                  const targetFile = fileActionMenu.file;
+                  setFileActionMenu(null);
+                  executeFileAction(targetFile, () => handleOpenMoveModal([targetFile]));
+                }}
+              >
+                <FolderInput size={15} /> Move
+              </button>
+              <button
+                type="button"
+                className="file-dropdown-item delete-item"
+                onClick={() => {
+                  const targetFile = fileActionMenu.file;
+                  setFileActionMenu(null);
+                  setDeleteTarget({ type: "files", files: [targetFile] });
+                }}
+              >
+                <Trash2 size={15} /> Delete
+              </button>
+            </div>
+          )}
+          {totalFiles > 0 && (
             <nav className="file-pagination" aria-label="File pages">
-              <Button type="button" className="secondary-button" disabled={page <= 1 || filesLoading}
-                onClick={() => onPageChange(page - 1)}>Previous</Button>
-              <span>Page {page} of {pagination.totalPages}</span>
-              <Button type="button" className="secondary-button" disabled={page >= pagination.totalPages || filesLoading}
-                onClick={() => onPageChange(page + 1)}>Next</Button>
+              <div className="file-pagination-limit">
+                <span className="file-pagination-limit-label">Per page:</span>
+                <Select
+                  value={String(activeLimit)}
+                  onValueChange={(val) => handleLimitChange(Number(val))}
+                >
+                  <SelectTrigger className="file-pagination-limit-trigger" aria-label="Files per page">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="file-format-select-content min-w-24">
+                    <SelectItem className="file-format-select-item" value="5">5</SelectItem>
+                    <SelectItem className="file-format-select-item" value="10">10</SelectItem>
+                    <SelectItem className="file-format-select-item" value="20">20</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="file-pagination-controls">
+                <Button
+                  type="button"
+                  className="secondary-button"
+                  disabled={page <= 1 || filesLoading}
+                  onClick={() => onPageChange(page - 1)}
+                >
+                  Previous
+                </Button>
+                <span>
+                  Page {page} of {Math.max(1, totalPages)}
+                </span>
+                <Button
+                  type="button"
+                  className="secondary-button"
+                  disabled={page >= totalPages || filesLoading}
+                  onClick={() => onPageChange(page + 1)}
+                >
+                  Next
+                </Button>
+              </div>
             </nav>
           )}
           {showNoteModal && textFile && (
@@ -746,6 +1138,91 @@ export default function Directories({
             </Modal>
           )}
         </>
+      )}
+      <PinModal
+        open={pinModal.open}
+        onClose={() => setPinModal((prev) => ({ ...prev, open: false }))}
+        title={pinModal.title}
+        description={pinModal.description}
+        actionLabel={pinModal.actionLabel}
+        onConfirm={handlePinConfirm}
+      />
+      {moveTarget && (
+        <Modal
+          open
+          onClose={() => !isMoving && setMoveTarget(null)}
+          className="move-modal"
+          labelledBy="move-modal-title"
+        >
+          <div className="flex h-full min-h-0 flex-col">
+            <h2 id="move-modal-title" className="text-xl font-semibold mb-1">
+              Move {moveTarget.files.length === 1 ? `"${moveTarget.files[0].name}"` : `${moveTarget.files.length} files`}
+            </h2>
+            <p className="text-sm text-muted-foreground mb-3">
+              Select a destination folder:
+            </p>
+
+            {loadingFolders ? (
+              <p className="text-sm text-muted-foreground my-6 text-center">Loading available folders...</p>
+            ) : (
+              <div className="folder-picker-list">
+                {availableFolders.map((f) => {
+                  const isCurrent = f.path === currentFolder;
+                  const isSelected = selectedDestination?.path === f.path;
+                  return (
+                    <button
+                      key={f.path}
+                      type="button"
+                      disabled={isCurrent}
+                      onClick={() => setSelectedDestination(f)}
+                      className={`folder-picker-item ${isSelected ? "selected" : ""}`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span>{f.isRoot ? "🏠" : "📁"}</span>
+                        <span className="truncate">{f.isRoot ? "Storage (Root)" : f.path}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                        {isCurrent && (
+                          <span className={`text-xs ${isSelected ? "text-blue-100" : "text-muted-foreground"}`}>(Current)</span>
+                        )}
+                        {f.isLocked && (
+                          <span title="Folder is locked">
+                            <Lock size={13} className={isSelected ? "text-blue-100" : "opacity-70"} />
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="modal-actions mt-4 flex justify-end gap-2">
+              <Button
+                type="button"
+                className="secondary-button"
+                disabled={isMoving}
+                onClick={() => setMoveTarget(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={!selectedDestination || isMoving || selectedDestination.path === currentFolder}
+                onClick={handleConfirmMove}
+              >
+                {isMoving ? "Moving..." : "Move"}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {moveFeedback && (
+        <FeedbackPrompt
+          type={moveFeedback.type}
+          message={moveFeedback.message}
+          onClose={() => setMoveFeedback(null)}
+        />
       )}
     </section>
   );

@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const db = require('../database/database');
-const { verifyPassword } = require('../utils/auth');
+const { verifyPassword, isLoginSessionExpired } = require('../utils/auth');
 const {
     REFRESH_TTL_SECONDS, REFRESH_COOKIE, signAccessToken, createOpaqueToken,
     hashToken, readCookie, setRefreshCookie, clearRefreshCookie,
@@ -27,6 +27,9 @@ router.post('/login', (req, res) => {
     if (!username || !password) return res.status(400).json({ message: 'Username and password are required.' });
     const user = db.prepare('SELECT * FROM users WHERE username = ?').get(username.trim());
     if (!user || !verifyPassword(password, user.password_hash)) return res.status(401).json({ message: 'Invalid credentials.' });
+    const now = Date.now();
+    db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(now, user.id);
+    user.last_login_at = now;
     const session = createSession(user);
     setRefreshCookie(res, session.refreshToken);
     res.json({ accessToken: session.accessToken, expiresIn: 900, user: publicUser(user) });
@@ -37,13 +40,19 @@ router.post('/refresh', (req, res) => {
     if (!token) return res.status(401).json({ message: 'Refresh token is required.' });
     const now = Date.now();
     const session = db.prepare(`
-        SELECT rt.id AS session_id, u.id, u.username, u.name, u.role, u.auth_version
+        SELECT rt.id AS session_id, u.id, u.username, u.name, u.role, u.auth_version, u.last_login_at
         FROM refresh_tokens rt JOIN users u ON u.id = rt.user_id
         WHERE rt.token_hash = ? AND rt.revoked_at IS NULL AND rt.expires_at > ?
     `).get(hashToken(token), now);
     if (!session) {
         clearRefreshCookie(res);
         return res.status(401).json({ message: 'Refresh token is invalid or expired.' });
+    }
+
+    if (isLoginSessionExpired(session.last_login_at, now)) {
+        db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE id = ?').run(now, session.session_id);
+        clearRefreshCookie(res);
+        return res.status(401).json({ message: 'Session expired – login date mismatch.' });
     }
 
     const nextRefresh = createOpaqueToken();

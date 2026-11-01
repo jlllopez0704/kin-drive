@@ -3,6 +3,7 @@ import {
   Download,
   Eye,
   FileText,
+  FolderInput,
   FolderPlus,
   Lock,
   MoreVertical,
@@ -17,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
 import { PinModal } from "@/components/ui/PinModal";
+import { FeedbackPrompt } from "@/components/ui/FeedbackPrompt";
 import { directoriesApi } from "./api";
 import {
   Select,
@@ -98,6 +100,58 @@ export default function Directories({
     actionLabel: "Save Lock PIN",
     onSuccessAction: null,
   });
+  const [moveTarget, setMoveTarget] = useState(null);
+  const [availableFolders, setAvailableFolders] = useState([]);
+  const [loadingFolders, setLoadingFolders] = useState(false);
+  const [selectedDestination, setSelectedDestination] = useState(null);
+  const [isMoving, setIsMoving] = useState(false);
+  const [moveFeedback, setMoveFeedback] = useState(null);
+
+  const handleOpenMoveModal = async (filesToMove) => {
+    setMoveTarget({ files: filesToMove });
+    setSelectedDestination(null);
+    setLoadingFolders(true);
+    try {
+      const folderList = await directoriesApi.getFolders();
+      setAvailableFolders(folderList || []);
+    } catch (err) {
+      console.error("Failed to load folders:", err);
+      setMoveFeedback({
+        type: "error",
+        message: err.message || "Failed to load available folders.",
+      });
+    } finally {
+      setLoadingFolders(false);
+    }
+  };
+
+  const handleConfirmMove = async () => {
+    if (!moveTarget?.files?.length || !selectedDestination) return;
+    setIsMoving(true);
+    try {
+      const paths = moveTarget.files.map((f) => f.path);
+      await directoriesApi.moveFiles(paths, selectedDestination.path);
+      const destName = selectedDestination.isRoot ? "Storage" : selectedDestination.name;
+
+      setMoveTarget(null);
+      setSelectedDestination(null);
+      setSelectedFilesByPath({});
+
+      await loadFiles(currentFolder, page, search);
+
+      setMoveFeedback({
+        type: "success",
+        message: `Successfully moved to "${destName}"`,
+      });
+    } catch (err) {
+      setMoveFeedback({
+        type: "error",
+        message: err.message || "Failed to move file.",
+      });
+    } finally {
+      setIsMoving(false);
+    }
+  };
   const [internalLimit, setInternalLimit] = useState(limit || 10);
   const activeLimit = limit ?? internalLimit;
   const handleLimitChange = (newLimit) => {
@@ -167,8 +221,8 @@ export default function Directories({
     let left = rect.right - menuWidth;
     if (left < 10) left = 10;
     let top = rect.bottom + 4;
-    if (top + 230 > window.innerHeight) {
-      top = Math.max(10, rect.top - 200);
+    if (top + 270 > window.innerHeight) {
+      top = Math.max(10, rect.top - 240);
     }
     setFileActionMenu({
       file,
@@ -781,6 +835,13 @@ export default function Directories({
               <Button
                 type="button"
                 className="secondary-button"
+                onClick={() => handleOpenMoveModal(selectedFilesForActions)}
+              >
+                <FolderInput size={16} /> Move selected
+              </Button>
+              <Button
+                type="button"
+                className="secondary-button"
                 onClick={downloadSelected}
               >
                 <Download size={16} /> Download selected
@@ -963,6 +1024,17 @@ export default function Directories({
               </button>
               <button
                 type="button"
+                className="file-dropdown-item"
+                onClick={() => {
+                  const targetFile = fileActionMenu.file;
+                  setFileActionMenu(null);
+                  executeFileAction(targetFile, () => handleOpenMoveModal([targetFile]));
+                }}
+              >
+                <FolderInput size={15} /> Move
+              </button>
+              <button
+                type="button"
                 className="file-dropdown-item delete-item"
                 onClick={() => {
                   const targetFile = fileActionMenu.file;
@@ -1075,6 +1147,83 @@ export default function Directories({
         actionLabel={pinModal.actionLabel}
         onConfirm={handlePinConfirm}
       />
+      {moveTarget && (
+        <Modal
+          open
+          onClose={() => !isMoving && setMoveTarget(null)}
+          className="move-modal"
+          labelledBy="move-modal-title"
+        >
+          <div className="flex h-full min-h-0 flex-col">
+            <h2 id="move-modal-title" className="text-xl font-semibold mb-1">
+              Move {moveTarget.files.length === 1 ? `"${moveTarget.files[0].name}"` : `${moveTarget.files.length} files`}
+            </h2>
+            <p className="text-sm text-muted-foreground mb-3">
+              Select a destination folder:
+            </p>
+
+            {loadingFolders ? (
+              <p className="text-sm text-muted-foreground my-6 text-center">Loading available folders...</p>
+            ) : (
+              <div className="folder-picker-list">
+                {availableFolders.map((f) => {
+                  const isCurrent = f.path === currentFolder;
+                  const isSelected = selectedDestination?.path === f.path;
+                  return (
+                    <button
+                      key={f.path}
+                      type="button"
+                      disabled={isCurrent}
+                      onClick={() => setSelectedDestination(f)}
+                      className={`folder-picker-item ${isSelected ? "selected" : ""}`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span>{f.isRoot ? "🏠" : "📁"}</span>
+                        <span className="truncate">{f.isRoot ? "Storage (Root)" : f.path}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                        {isCurrent && (
+                          <span className={`text-xs ${isSelected ? "text-blue-100" : "text-muted-foreground"}`}>(Current)</span>
+                        )}
+                        {f.isLocked && (
+                          <span title="Folder is locked">
+                            <Lock size={13} className={isSelected ? "text-blue-100" : "opacity-70"} />
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="modal-actions mt-4 flex justify-end gap-2">
+              <Button
+                type="button"
+                className="secondary-button"
+                disabled={isMoving}
+                onClick={() => setMoveTarget(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={!selectedDestination || isMoving || selectedDestination.path === currentFolder}
+                onClick={handleConfirmMove}
+              >
+                {isMoving ? "Moving..." : "Move"}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {moveFeedback && (
+        <FeedbackPrompt
+          type={moveFeedback.type}
+          message={moveFeedback.message}
+          onClose={() => setMoveFeedback(null)}
+        />
+      )}
     </section>
   );
 }

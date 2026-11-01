@@ -246,6 +246,41 @@ router.get('/', (req, res) => {
     }
 });
 
+// GET /api/files/folders - Get all available folders recursively
+router.get('/folders', (req, res) => {
+    try {
+        const lockRows = db.prepare('SELECT path FROM locks WHERE type = ?').all('folder');
+        const lockedPaths = new Set(lockRows.map((r) => r.path));
+
+        function scanDirectories(dir, relativePath = '') {
+            const entries = fs.readdirSync(dir, { withFileTypes: true });
+            const list = [];
+            for (const entry of entries) {
+                if (entry.isDirectory() && entry.name !== '.uploads') {
+                    const folderPath = relativePath ? `${relativePath}/${entry.name}` : entry.name;
+                    list.push({
+                        name: entry.name,
+                        path: folderPath,
+                        isLocked: lockedPaths.has(folderPath),
+                    });
+                    const fullSubPath = path.join(dir, entry.name);
+                    list.push(...scanDirectories(fullSubPath, folderPath));
+                }
+            }
+            return list;
+        }
+
+        const folders = [
+            { name: 'Storage', path: '', isLocked: false, isRoot: true },
+            ...scanDirectories(storageDir)
+        ];
+
+        res.json(folders);
+    } catch (err) {
+        res.status(500).json({ message: `Failed to read folders: ${err.message}` });
+    }
+});
+
 // POST /api/files/folders - Create a folder inside the selected storage folder
 router.post('/folders', (req, res) => {
     const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
@@ -517,6 +552,83 @@ router.delete('/item', (req, res) => {
     } catch (err) {
         res.status(500).json({ message: `Failed to delete file: ${err.message}` });
     }
+});
+
+// POST /api/files/move - Move one or more files to a destination folder
+router.post('/move', (req, res) => {
+    const { source, paths, destination } = req.body;
+    const targetPaths = Array.isArray(paths) ? paths : (typeof source === 'string' && source ? [source] : []);
+
+    if (targetPaths.length === 0) {
+        return res.status(400).json({ message: 'At least one file path must be specified to move.' });
+    }
+
+    const destFolder = typeof destination === 'string' ? destination : '';
+    const destDirectory = resolveStorageDirectory(destFolder);
+    if (!destDirectory) {
+        return res.status(400).json({ message: 'Destination folder does not exist or is invalid.' });
+    }
+
+    const moved = [];
+    const errors = [];
+
+    for (const relPath of targetPaths) {
+        const sourceFile = resolveStorageFile(relPath);
+        if (!sourceFile) {
+            errors.push({ path: relPath, message: 'Source file not found.' });
+            continue;
+        }
+
+        const fileName = path.basename(sourceFile);
+        const destFile = path.join(destDirectory, fileName);
+        const newRelPath = destFolder ? `${destFolder}/${fileName}` : fileName;
+
+        if (sourceFile === destFile) {
+            errors.push({ path: relPath, message: 'File is already in the destination folder.' });
+            continue;
+        }
+
+        if (fs.existsSync(destFile)) {
+            errors.push({ path: relPath, message: `A file named "${fileName}" already exists in the destination folder.` });
+            continue;
+        }
+
+        try {
+            fs.renameSync(sourceFile, destFile);
+
+            const tvSource = `${sourceFile}.tv.mp4`;
+            const tvDest = `${destFile}.tv.mp4`;
+            if (fs.existsSync(tvSource)) {
+                try {
+                    fs.renameSync(tvSource, tvDest);
+                } catch {
+                    // non-fatal
+                }
+            }
+
+            try {
+                db.prepare('UPDATE locks SET path = ? WHERE path = ?').run(newRelPath, relPath);
+            } catch {
+                // ignore
+            }
+
+            moved.push({ from: relPath, to: newRelPath, name: fileName });
+        } catch (err) {
+            errors.push({ path: relPath, message: `Failed to move file: ${err.message}` });
+        }
+    }
+
+    if (moved.length === 0 && errors.length > 0) {
+        return res.status(409).json({ message: errors[0].message, errors });
+    }
+
+    const folderDisplayName = destFolder ? path.basename(destFolder) : 'Storage';
+    res.json({
+        message: `Successfully moved to "${folderDisplayName}"`,
+        destinationFolder: folderDisplayName,
+        moved,
+        errors: errors.length > 0 ? errors : undefined,
+    });
 });
 
 // GET /api/files/:filename - Download or view file from storage

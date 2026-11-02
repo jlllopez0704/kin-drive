@@ -39,15 +39,7 @@ export default function Movies({
   return (
     <section className="movies-feature" aria-label="Movies Collection">
       <div className="movies-header">
-        <div className="movies-title-area">
-          <div className="movies-title-icon" aria-hidden="true">
-            🎬
-          </div>
-          <div className="movies-title-text">
-            <h2>Family Movies</h2>
-            <p>Your private family cinema & video vault</p>
-          </div>
-        </div>
+       
 
         <div className="movies-actions-bar">
           <div className="movies-search-box">

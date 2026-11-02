@@ -687,6 +687,13 @@ select:focus {
   resize: vertical;
 }
 
+.storage-usage-info {
+  margin: 2px 0 0 0;
+  font-size: 13px;
+  color: #64748b;
+  font-weight: 500;
+}
+
 .storage-breadcrumbs {
   display: flex;
   align-items: center;

@@ -34,6 +34,7 @@ export function useDirectoriesState() {
   const [noteEditing, setNoteEditing] = useState(false);
   const [noteSaving, setNoteSaving] = useState(false);
   const [folderMenu, setFolderMenu] = useState(null);
+  const [storageInfo, setStorageInfo] = useState(null);
 
   return {
     files, setFiles, folders, setFolders, currentFolder, setCurrentFolder,
@@ -42,6 +43,6 @@ export function useDirectoriesState() {
     uploadProgress, setUploadProgress, uploadConflicts, setUploadConflicts,
     showNoteModal, setShowNoteModal, noteName, setNoteName, noteContent, setNoteContent,
     noteFile, setNoteFile, noteEditing, setNoteEditing, noteSaving, setNoteSaving,
-    folderMenu, setFolderMenu,
+    folderMenu, setFolderMenu, storageInfo, setStorageInfo,
   };
 }

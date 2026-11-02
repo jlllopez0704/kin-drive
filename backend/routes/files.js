@@ -10,7 +10,9 @@ const { hashPassword, verifyPassword } = require('../utils/auth');
 
 const router = express.Router();
 
-const storageDir = path.resolve(__dirname, '..', 'storage');
+const storageDir = process.env.STORAGE_BASE_DIR && process.env.STORAGE_BASE_DIR.trim()
+    ? path.resolve(process.env.STORAGE_BASE_DIR.trim())
+    : path.resolve(__dirname, '..', 'storage');
 const stagingDir = path.join(storageDir, '.uploads');
 const moviesDir = path.join(storageDir, 'Movies');
 const configuredUploadLimit = Number(process.env.MAX_UPLOAD_FILE_SIZE_BYTES);

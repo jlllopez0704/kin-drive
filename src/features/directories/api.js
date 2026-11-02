@@ -56,4 +56,7 @@ export const directoriesApi = {
       body: JSON.stringify({ path, pin }),
     });
   },
+  getStorageInfo() {
+    return apiJson('/api/files/storage-info');
+  },
 };

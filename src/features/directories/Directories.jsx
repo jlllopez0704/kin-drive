@@ -29,6 +29,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+function formatStorage(bytes) {
+  if (bytes === null || bytes === undefined || isNaN(bytes)) return "0 GB";
+  const gb = bytes / (1024 * 1024 * 1024);
+  if (gb >= 1) {
+    const formatted = gb >= 100 ? Math.round(gb) : (Number.isInteger(gb) ? gb : gb.toFixed(1));
+    return `${formatted} GB`;
+  }
+  const mb = bytes / (1024 * 1024);
+  return `${Math.round(mb)} MB`;
+}
+
 export default function Directories({
   visible,
   files,
@@ -76,7 +87,26 @@ export default function Directories({
   formatFileSize,
   formatFileType,
   isVideoFile,
+  storageInfo,
 }) {
+  const [internalStorageInfo, setInternalStorageInfo] = useState(null);
+  const activeStorageInfo = storageInfo || internalStorageInfo;
+
+  useEffect(() => {
+    let isMounted = true;
+    directoriesApi
+      .getStorageInfo()
+      .then((data) => {
+        if (isMounted && data) {
+          setInternalStorageInfo(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, [filesLoading]);
+
   const [menu, setMenu] = useState(false);
   const [folderForm, setFolderForm] = useState(false);
   const [folderName, setFolderName] = useState("");
@@ -416,6 +446,11 @@ export default function Directories({
           <h2>
             Storage ({totalFiles} {totalFiles === 1 ? "file" : "files"})
           </h2>
+          {activeStorageInfo?.total ? (
+            <p className="storage-usage-info text-sm text-muted-foreground mt-0.5">
+              {formatStorage(activeStorageInfo.free)} free of {formatStorage(activeStorageInfo.total)}
+            </p>
+          ) : null}
           <nav className="storage-breadcrumbs">
             <Button
               type="button"

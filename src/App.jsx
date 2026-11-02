@@ -58,7 +58,7 @@ function App() {
     uploadProgress, setUploadProgress, uploadConflicts, setUploadConflicts,
     setNoteName, noteContent, setNoteContent, noteFile, setNoteFile,
     noteEditing, setNoteEditing, noteSaving, setNoteSaving, showNoteModal, setShowNoteModal,
-    setFolderMenu } = useDirectoriesState()
+    setFolderMenu, storageInfo, setStorageInfo } = useDirectoriesState()
   const fileInputRef = useRef(null)
   const fileSearchTimerRef = useRef(null)
 
@@ -113,6 +113,9 @@ function App() {
       setFolders(data.folders)
       setFilePagination(data.pagination)
       setFilePage(data.pagination.page)
+      if (data.storage) {
+        setStorageInfo(data.storage)
+      }
     } catch (err) {
       console.error(err)
       setError(err.message || 'Failed to load storage.')
@@ -640,6 +643,7 @@ function App() {
         onUpdateNote={handleUpdateNote}
         onDeleteFolder={handleFolderDelete} onDeleteFile={handleFileDelete} formatFileSize={formatFileSize}
         formatFileType={formatFileType} isVideoFile={isVideoFile}
+        storageInfo={storageInfo}
       />
       {/* Storage UI is encapsulated in Directories. */}
     </AppLayout>

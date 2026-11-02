@@ -59,6 +59,14 @@ if (!fs.existsSync(moviesDir)) {
     fs.mkdirSync(moviesDir, { recursive: true });
 }
 
+function getStorageStats() {
+    const stat = fs.statfsSync(storageDir);
+    const total = stat.blocks * stat.bsize;
+    const free = stat.bavail * stat.bsize;
+    const used = total - free;
+    return { total, free, used };
+}
+
 function resolveStorageDirectory(relativePath = '') {
     if (typeof relativePath !== 'string') {
         return null;
@@ -216,13 +224,41 @@ router.get('/browse', (req, res) => {
             })
             .sort((a, b) => a.name.localeCompare(b.name));
 
+        let storage = null;
+        try {
+            storage = getStorageStats();
+        } catch {
+            // Ignore if statfs is unavailable
+        }
+
         res.json({
             files,
             folders,
             pagination: { page, pageSize, total, totalPages },
+            storage,
         });
     } catch (err) {
         res.status(500).json({ message: `Failed to read storage directory: ${err.message}` });
+    }
+});
+
+// GET /api/files/storage-info - Get storage space information
+router.get('/storage-info', (_req, res) => {
+    try {
+        const stats = getStorageStats();
+        res.json(stats);
+    } catch (err) {
+        res.status(500).json({ message: `Failed to get storage info: ${err.message}` });
+    }
+});
+
+// GET /api/files/storage - Alias for storage-info
+router.get('/storage', (_req, res) => {
+    try {
+        const stats = getStorageStats();
+        res.json(stats);
+    } catch (err) {
+        res.status(500).json({ message: `Failed to get storage info: ${err.message}` });
     }
 });
 

@@ -17,6 +17,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
 import { PinModal } from "@/components/ui/PinModal";
 import { FeedbackPrompt } from "@/components/ui/FeedbackPrompt";
 import { directoriesApi } from "./api";
@@ -27,6 +29,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+function formatStorage(bytes) {
+  if (bytes === null || bytes === undefined || isNaN(bytes)) return "0 GB";
+  const gb = bytes / (1024 * 1024 * 1024);
+  if (gb >= 1) {
+    const formatted = gb >= 100 ? Math.round(gb) : (Number.isInteger(gb) ? gb : gb.toFixed(1));
+    return `${formatted} GB`;
+  }
+  const mb = bytes / (1024 * 1024);
+  return `${Math.round(mb)} MB`;
+}
+
 export default function Directories({
   visible,
   files,
@@ -74,7 +87,26 @@ export default function Directories({
   formatFileSize,
   formatFileType,
   isVideoFile,
+  storageInfo,
 }) {
+  const [internalStorageInfo, setInternalStorageInfo] = useState(null);
+  const activeStorageInfo = storageInfo || internalStorageInfo;
+
+  useEffect(() => {
+    let isMounted = true;
+    directoriesApi
+      .getStorageInfo()
+      .then((data) => {
+        if (isMounted && data) {
+          setInternalStorageInfo(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, [filesLoading]);
+
   const [menu, setMenu] = useState(false);
   const [folderForm, setFolderForm] = useState(false);
   const [folderName, setFolderName] = useState("");
@@ -414,6 +446,11 @@ export default function Directories({
           <h2>
             Storage ({totalFiles} {totalFiles === 1 ? "file" : "files"})
           </h2>
+          {activeStorageInfo?.total ? (
+            <p className="storage-usage-info text-sm text-muted-foreground mt-0.5">
+              {formatStorage(activeStorageInfo.free)} free of {formatStorage(activeStorageInfo.total)}
+            </p>
+          ) : null}
           <nav className="storage-breadcrumbs">
             <Button
               type="button"
@@ -1088,21 +1125,55 @@ export default function Directories({
             </nav>
           )}
           {showNoteModal && textFile && (
-            <Modal open onClose={onCloseTextFile} className="note-modal" labelledBy="view-note-title">
-              <h2 id="view-note-title">{textFile.name}</h2>
+            <Modal
+              open={Boolean(showNoteModal)}
+              onClose={onCloseTextFile}
+              className="note-modal"
+              labelledBy="view-note-title"
+            >
+              <div className="section-heading">
+                <h2 id="view-note-title">{textFile.name}</h2>
+                <Button
+                  type="button"
+                  className="modal-close-button"
+                  onClick={onCloseTextFile}
+                  aria-label="Close"
+                >
+                  ×
+                </Button>
+              </div>
+              <div className="edit-switch">
+                <Switch
+                  id="note-edit-switch"
+                  checked={isTextEditing}
+                  onCheckedChange={setTextEditing}
+                />
+                <Label htmlFor="note-edit-switch">
+                  {isTextEditing ? "Editing enabled" : "Read only"}
+                </Label>
+              </div>
               <form onSubmit={onUpdateNote}>
                 <label className="note-field">
                   Content
-                  <textarea value={textContent} readOnly={!isTextEditing}
-                    onChange={(event) => setTextContent(event.target.value)} />
+                  <textarea
+                    value={textContent}
+                    readOnly={!isTextEditing}
+                    onChange={(event) => setTextContent(event.target.value)}
+                  />
                 </label>
                 <div className="modal-actions">
-                  {isTextEditing ? (
-                    <Button type="submit" disabled={isTextSaving}>{isTextSaving ? 'Saving…' : 'Save'}</Button>
-                  ) : (
-                    <Button type="button" onClick={() => setTextEditing(true)}>Edit</Button>
+                  {isTextEditing && (
+                    <Button type="submit" disabled={isTextSaving}>
+                      {isTextSaving ? "Saving…" : "Save"}
+                    </Button>
                   )}
-                  <Button type="button" className="secondary-button" onClick={onCloseTextFile}>Close</Button>
+                  <Button
+                    type="button"
+                    className="secondary-button"
+                    onClick={onCloseTextFile}
+                  >
+                    Close
+                  </Button>
                 </div>
               </form>
             </Modal>

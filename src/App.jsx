@@ -2,12 +2,13 @@
 import { useEffect, useState, useRef } from 'react'
 import AppLayout from './components/layouts/AppLayout'
 import { Button } from "@/components/ui/button"
-import { FeedbackPrompt } from "@/components/ui/FeedbackPrompt"
+import { Toaster, toast } from "@/components/ui/toast"
 import Families from './features/families/Families'
 import AddFamilyMember from './features/families/AddFamilyMember'
 import Directories from './features/directories/Directories'
 import Movies from './features/movies/Movies'
 import './App.css'
+import homepageImage from './assets/homepage.jpg.jpg'
 import { Input } from "@/components/ui/input"
 import { useAuth } from '@/features/auth/useAuth'
 import { ensureAccessToken, getAccessToken } from '@/lib/apiClient'
@@ -18,6 +19,7 @@ import { useDirectoriesState } from '@/features/directories/useDirectoriesState'
 import { emptyForm, useFamiliesState } from '@/features/families/useFamiliesState'
 import { useUsersState } from '@/features/users/useUsersState'
 import { Eye, EyeOff } from 'lucide-react'
+import GuestMoviesPage from './features/movies/GuestMoviesPage'
 
 function formatFileSize(bytes) {
   if (bytes < 1024) return `${bytes} B`
@@ -39,8 +41,8 @@ function isVideoFile(file) {
   return ['MP4', 'WEBM', 'OGG', 'MOV', 'M4V', 'AVI'].includes(formatFileType(file))
 }
 
-function App() {
-  const { token, user: currentUser, ready: authReady, login, logout } = useAuth()
+function MainApp() {
+  const { token, user: currentUser, ready: authReady, login, logout, setUser } = useAuth()
   const [loginForm, setLoginForm] = useState({ username: '', password: '' })
   const [showLoginPassword, setShowLoginPassword] = useState(false)
   const [loginLoading, setLoginLoading] = useState(false)
@@ -62,7 +64,7 @@ function App() {
   const fileInputRef = useRef(null)
   const fileSearchTimerRef = useRef(null)
 
-  const [activeTab, setActiveTab] = useState('all')
+  const [activeTab, setActiveTab] = useState('home')
   const [moviesCount, setMoviesCount] = useState(0)
 
   useEffect(() => {
@@ -216,10 +218,8 @@ function App() {
     try {
       await ensureAccessToken()
     } catch (err) {
-      setUploadFeedback({
-        type: 'error',
-        message: err.message || 'Your session expired. Sign in again to upload files.',
-      })
+      toast.add({ type: 'error', title: 'Upload failed', description: err.message || 'Your session expired. Sign in again to upload files.' })
+      setUploadFeedback(null)
       return
     }
 
@@ -283,26 +283,20 @@ function App() {
           fileInputRef.current.value = ''
         }
         await loadFiles(currentFolder)
-        setUploadFeedback({
-          type: 'success',
-          message: data.message || `Successfully uploaded ${filesToUpload.length} file${filesToUpload.length === 1 ? '' : 's'} or image${filesToUpload.length === 1 ? '' : 's'}.`,
-        })
+        toast.add({ type: 'success', title: 'Upload complete', description: data.message || `Successfully uploaded ${filesToUpload.length} file${filesToUpload.length === 1 ? '' : 's'}.` })
       } else {
         if (xhr.status === 409 && Array.isArray(data.conflicts)) {
           setUploadConflicts(data.conflicts)
           return
         }
-        setUploadFeedback({
-          type: 'error',
-          message: data.message || `Upload failed with status ${xhr.status}`,
-        })
+        toast.add({ type: 'error', title: 'Upload failed', description: data.message || `Upload failed with status ${xhr.status}` })
       }
     }
 
     xhr.onerror = () => {
       setUploading(false)
       setUploadProgress(null)
-      setUploadFeedback({ type: 'error', message: 'File or image upload failed due to a network error.' })
+      toast.add({ type: 'error', title: 'Upload failed', description: 'File upload failed due to a network error.' })
     }
 
     xhr.open('POST', '/api/files')
@@ -516,62 +510,70 @@ function App() {
 
   if (!token) {
     return (
-      <main className="app login-container">
-        <div className="login-card">
-          <div className="login-logo-mark">
-            <img src="/kindrive-icon.png" alt="KinDrive" className="login-logo-img" />
-          </div>
-          <p className="eyebrow">WELCOME TO</p>
-          <h1>KinDrive</h1>
-          <p className="subtitle">Sign in to access your family space & storage</p>
+      <div className="login-screen">
+        <div
+          className="login-backdrop"
+          style={{ backgroundImage: `linear-gradient(rgba(15, 23, 42, 0.4), rgba(15, 23, 42, 0.4)), url(${homepageImage})` }}
+          aria-hidden="true"
+        />
+        <main className="login-container">
+          <div className="login-card">
+            <div className="login-logo-mark">
+              <img src={`${import.meta.env.BASE_URL}kindrive-icon.png`} alt="KinDrive" className="login-logo-img" />
+            </div>
+            <p className="eyebrow">WELCOME TO</p>
+            <h1>KinDrive</h1>
+            <p className="subtitle">Sign in to access your family space & storage</p>
 
-          {loginError && <div className="error-message">{loginError}</div>}
+            {loginError && <div className="error-message">{loginError}</div>}
 
-          <form onSubmit={handleLogin} className="login-form">
-            <label>
-              Username
-              <Input
-                type="text"
-                value={loginForm.username}
-                onChange={(e) => setLoginForm((prev) => ({ ...prev, username: e.target.value }))}
-                required
-                autoFocus
-                placeholder="Enter username"
-              />
-            </label>
-
-            <label>
-              Password
-              <span className="password-input-wrapper">
+            <form onSubmit={handleLogin} className="login-form">
+              <label>
+                Username
                 <Input
-                  type={showLoginPassword ? 'text' : 'password'}
-                  value={loginForm.password}
-                  onChange={(e) => setLoginForm((prev) => ({ ...prev, password: e.target.value }))}
+                  type="text"
+                  value={loginForm.username}
+                  onChange={(e) => setLoginForm((prev) => ({ ...prev, username: e.target.value }))}
                   required
-                  placeholder="Enter password"
+                  autoFocus
+                  placeholder="Enter username"
                 />
-                <button
-                  type="button"
-                  className="password-visibility-toggle"
-                  aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
-                  aria-pressed={showLoginPassword}
-                  onClick={() => setShowLoginPassword((visible) => !visible)}
-                >
-                  {showLoginPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              </span>
-            </label>
+              </label>
 
-            <Button type="submit" disabled={loginLoading} className="login-submit-btn">
-              {loginLoading ? 'Signing in...' : 'Sign In'}
-            </Button>
-          </form>
-        </div>
-      </main>
+              <label>
+                Password
+                <span className="password-input-wrapper">
+                  <Input
+                    type={showLoginPassword ? 'text' : 'password'}
+                    value={loginForm.password}
+                    onChange={(e) => setLoginForm((prev) => ({ ...prev, password: e.target.value }))}
+                    required
+                    placeholder="Enter password"
+                  />
+                  <button
+                    type="button"
+                    className="password-visibility-toggle"
+                    aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showLoginPassword}
+                    onClick={() => setShowLoginPassword((visible) => !visible)}
+                  >
+                    {showLoginPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </span>
+              </label>
+
+              <Button type="submit" disabled={loginLoading} className="login-submit-btn">
+                {loginLoading ? 'Signing in...' : 'Sign In'}
+              </Button>
+            </form>
+          </div>
+        </main>
+      </div>
     )
   }
 
   const tabs = [
+    { id: 'home', label: 'Home', icon: '🏠' },
     ...(currentUser?.role === 'administrator' ? [
       { id: 'members', label: 'Family Members', icon: '👨‍👩‍👧‍👦', count: members.length },
       { id: 'add-member', label: 'Add Member', icon: '➕' },
@@ -587,20 +589,27 @@ function App() {
       filesCount={filePagination.total}
       usersCount={users.length}
       onLogout={handleLogout}
+      onUserUpdate={setUser}
       tabs={tabs}
       activeTab={activeTab}
       onTabChange={setActiveTab}
     >
-      {uploadFeedback && (
-        <FeedbackPrompt
-          type={uploadFeedback.type}
-          message={uploadFeedback.message}
-          onClose={() => setUploadFeedback(null)}
-        />
-      )}
+      <Toaster />
       {error && <div className="error-message">{error}</div>}
       {userSuccessMessage && <div className="success-message">{userSuccessMessage}</div>}
 
+      {activeTab === 'home' && <main className="homepage" style={{ backgroundImage: `linear-gradient(115deg, rgba(8,18,31,.7), rgba(8,18,31,.12)), url(${homepageImage})` }} aria-label="Lopez Family home">
+        <section className="home-hero-copy">
+          <span className="home-kicker">YOUR FAMILY, IN ONE PLACE</span>
+          <h1>Lopez Family</h1>
+          <p className="home-intro">A private space to keep your people close and your family’s memories within reach.</p>
+          <div className="home-feature-grid">
+            <article className="home-feature"><span>📁</span><div><h2>Shared storage</h2><p>Keep family files and important documents together.</p></div></article>
+            <article className="home-feature"><span>🎬</span><div><h2>Family movies</h2><p>Save and revisit the videos that bring everyone together.</p></div></article>
+            <article className="home-feature"><span>👨‍👩‍👧‍👦</span><div><h2>One family space</h2><p>Organize family members and share a home base.</p></div></article>
+          </div>
+        </section>
+      </main>}
       <AddFamilyMember
         visible={currentUser?.role === 'administrator' && (activeTab === 'all' || activeTab === 'add-member')}
         form={form} onChange={handleChange} onSubmit={handleSubmit} saving={saving}
@@ -650,5 +659,15 @@ function App() {
   )
 }
 
-export default App
+export default function App() {
+  const pathname = window.location.pathname.replace(/\/$/, '')
+  const isGuestMoviesRoute =
+    pathname === '/guest/movies' ||
+    pathname.endsWith('/guest/movies') ||
+    pathname === '/guest/movie' ||
+    pathname.endsWith('/guest/movie')
+
+  if (isGuestMoviesRoute) return <GuestMoviesPage />
+  return <MainApp />
+}
 

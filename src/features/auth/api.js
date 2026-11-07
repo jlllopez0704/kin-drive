@@ -1,4 +1,4 @@
-import { refreshAccessToken, setAccessToken } from '@/lib/apiClient';
+import { apiJson, refreshAccessToken, setAccessToken } from '@/lib/apiClient';
 
 export async function loginRequest(credentials) {
   const response = await fetch('/api/auth/login', {
@@ -24,4 +24,24 @@ export async function restoreSession() {
 
 export async function logoutRequest() {
   try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }); } finally { setAccessToken(null); }
+}
+
+export async function getProfileRequest() {
+  return await apiJson('/api/auth/profile');
+}
+
+export async function updateProfileRequest(profileData) {
+  return await apiJson('/api/auth/profile', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(profileData),
+  });
+}
+
+export async function changePasswordRequest(currentPassword, newPassword) {
+  return await apiJson('/api/auth/change-password', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
 }

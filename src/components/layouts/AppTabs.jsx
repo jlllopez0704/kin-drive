@@ -4,10 +4,12 @@ export function AppTabs({
   tabs = [],
   activeTab,
   onTabChange,
+  className = "",
+  vertical = false,
 }) {
   return (
-    <nav className="app-tabs-nav" aria-label="Sections">
-      <div className="app-tabs-container">
+    <nav className={`app-tabs-nav ${vertical ? 'vertical' : ''} ${className}`.trim()} aria-label="Sections">
+      <div className={`app-tabs-container ${vertical ? 'vertical' : ''}`.trim()}>
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id
           return (
@@ -35,4 +37,3 @@ export function AppTabs({
 }
 
 export default AppTabs
-

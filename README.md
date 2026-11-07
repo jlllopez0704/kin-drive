@@ -6,18 +6,20 @@ KinDrive is a family organizer and shared file-storage app. The frontend uses Re
 
 Use Node.js 20 or newer. Install and run the backend and frontend in separate terminals:
 
-2. Install dependencies:
+### 1. Run the Backend
+
+1. Install backend dependencies:
    ```bash
-   npm install
+   cd backend && npm install
    ```
 
-3. Configure the first administrator before starting a fresh installation:
+2. Configure the first administrator before starting a fresh installation:
    ```bash
    cp .env.example .env
    ```
    Set `ADMIN_USERNAME`, `ADMIN_NAME`, and a unique `ADMIN_PASSWORD` of at least 12 characters in `backend/.env`. The first administrator is created from these values only when the database contains no users. Existing databases are left unchanged. Keep `.env` private; it is ignored by Git.
 
-4. Start the backend server:
+3. Start the backend server:
    - **Development mode** (auto-reloads on file changes):
      ```bash
      npm run dev
@@ -27,7 +29,7 @@ Use Node.js 20 or newer. Install and run the backend and frontend in separate te
      npm start
      ```
 
-5. The backend will be available at:
+4. The backend will be available at:
    - Base URL: `http://localhost:3001`
    - Health check: `http://localhost:3001/api/health`
 
@@ -85,6 +87,65 @@ Protected API calls use `Authorization: Bearer <accessToken>`.
 | `GET`, `POST`, `DELETE` | `/api/users` | List, create, or delete user accounts (admin writes require an administrator). |
 
 Browse responses have `{ files, folders, pagination }`; `pagination` contains `page`, `pageSize`, `total`, and `totalPages`. Page size is capped at 50.
+
+## Versioning
+
+KinDrive follows Semantic Versioning (`MAJOR.MINOR.PATCH`). Versioning scripts in `package.json` can be invoked manually or automatically via CI/CD:
+
+```sh
+# Patch bump (bug fixes): e.g. 1.3.1 -> 1.3.2
+npm run version:patch
+
+# Minor bump (new features): e.g. 1.3.1 -> 1.4.0
+npm run version:minor
+
+# Major bump (breaking changes): e.g. 1.3.1 -> 2.0.0
+npm run version:major
+```
+
+### Automated Versioning on Merge to `main`
+When branches or pull requests are merged into `main`, the GitHub Actions deployment workflow automatically determines the version bump type from commit messages:
+- **New Feature** (`feat:`, `feat(...)`, `feature/`): triggers `npm run version:minor`.
+- **Bug Fix** (`fix:`, `fix(...)`, `fix/`, `bugfix/`): triggers `npm run version:patch`.
+- **Breaking Change** (`BREAKING CHANGE:`, `feat!:`): triggers `npm run version:major`.
+
+The workflow commits the version update back to GitHub with `[skip ci]`, creates a matching git tag (`vX.Y.Z`), and pushes both to `origin main`.
+
+## Deployment & CI/CD
+
+KinDrive uses GitHub Actions ([.github/workflows/deploy.yml](.github/workflows/deploy.yml)) running on a self-hosted Linux runner.
+
+Upon pushing or merging to `main`:
+1. **Pulls Code**: Fast-forwards `main` with `git merge --ff-only origin/main`.
+2. **Installs Dependencies**: Runs `npm ci`.
+3. **Auto-Updates Version**: Runs `npm run version:minor` or `npm run version:patch` based on merged commits, commits with `[skip ci]`, creates git tag `vX.Y.Z`, and pushes to `origin main`.
+4. **Builds Frontend**: Runs `npm run build`.
+5. **Restarts Services**: Reloads the application and restarts all PM2 services:
+   ```bash
+   pm2 reload kin-drive --update-env
+   pm2 restart all
+   ```
+
+## Process Management (PM2)
+
+In production, KinDrive services are managed by PM2:
+
+```sh
+# View process status
+pm2 status
+
+# Zero-downtime reload of Kin Drive
+pm2 reload kin-drive --update-env
+
+# Restart all running PM2 processes
+pm2 restart all
+
+# View streaming logs
+pm2 logs
+
+# Monitor CPU and memory usage
+pm2 monit
+```
 
 ## Checks
 

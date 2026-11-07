@@ -121,6 +121,8 @@ export default function Directories({
   const [preview, setPreview] = useState(null);
   const [selectedFilesByPath, setSelectedFilesByPath] = useState({});
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [uploadDragActive, setUploadDragActive] = useState(false);
   const [uploadConflictAction, setUploadConflictAction] = useState("skip");
   const [pinModal, setPinModal] = useState({
     open: false,
@@ -659,36 +661,25 @@ export default function Directories({
           </div>
         </Modal>
       )}
-      <form onSubmit={onUpload} className="upload-form">
-        <p className="upload-location">
-          Uploading to: <strong>/{currentFolder || "Storage"}</strong>
-        </p>
-        <div className="file-upload-row">
-          <Input
-            type="file"
-            ref={fileInputRef}
-            multiple
-            onChange={(e) => setSelectedFiles(Array.from(e.target.files || []))}
-          />
-          <Button type="submit" disabled={!selectedFiles.length || uploading}>
-            <Upload size={16} />{" "}
-            <span className="upload-button-label">
-              {uploading ? "Uploading..." : "Upload file"}
-            </span>
-          </Button>
+      <Button type="button" onClick={() => setUploadModalOpen(true)}><Upload size={16} /> Upload files</Button>
+      <Modal open={uploadModalOpen} onClose={() => !uploading && setUploadModalOpen(false)} className="movie-upload-modal" labelledBy="storage-upload-title">
+        <h2 id="storage-upload-title">Upload Files</h2>
+        <p className="upload-location">Uploading to: <strong>/{currentFolder || "Storage"}</strong></p>
+        <input ref={fileInputRef} type="file" multiple hidden onChange={(e) => setSelectedFiles(Array.from(e.target.files || []))} />
+        <div className={`movie-dropzone ${uploadDragActive ? 'drag-active' : ''}`} role="button" tabIndex={0}
+          onClick={() => fileInputRef.current?.click()} onKeyDown={(e) => e.key === 'Enter' && fileInputRef.current?.click()}
+          onDragEnter={(e) => { e.preventDefault(); setUploadDragActive(true); }}
+          onDragOver={(e) => { e.preventDefault(); setUploadDragActive(true); }}
+          onDragLeave={(e) => { e.preventDefault(); setUploadDragActive(false); }}
+          onDrop={(e) => { e.preventDefault(); setUploadDragActive(false); setSelectedFiles(Array.from(e.dataTransfer.files || [])); }}>
+          <Upload size={40} className="movie-dropzone-icon" />
+          <div className="movie-dropzone-text">Click to select files or drag and drop them here</div>
+          <div className="movie-dropzone-sub">Multiple files supported</div>
         </div>
-        {uploadProgress && (
-          <div className="upload-progress-container">
-            Uploading: {uploadProgress.percentage}%
-            <div className="progress-bar-track">
-              <div
-                className="progress-bar-fill"
-                style={{ width: `${uploadProgress.percentage}%` }}
-              />
-            </div>
-          </div>
-        )}
-      </form>
+        {selectedFiles.length > 0 && <ul className="storage-upload-file-list">{selectedFiles.map((file, index) => <li className="storage-upload-file-item" key={`${file.name}-${index}`}><span className="storage-upload-file-name">{file.name}</span><span className="storage-upload-file-size">{formatFileSize(file.size)}</span><button type="button" disabled={uploading} onClick={() => setSelectedFiles(selectedFiles.filter((_, i) => i !== index))} aria-label={`Remove ${file.name}`}>×</button></li>)}</ul>}
+        {uploading && uploadProgress && <div className="movie-progress-wrapper"><div className="movie-progress-bar-bg"><div className="movie-progress-bar-fill" style={{ width: `${uploadProgress.percentage}%` }} /></div><div className="movie-progress-meta">{uploadProgress.percentage}% uploaded</div></div>}
+        <div className="modal-actions"><Button type="button" className="secondary-button" disabled={uploading} onClick={() => { setUploadModalOpen(false); setSelectedFiles([]); }}>Cancel</Button><Button type="button" disabled={!selectedFiles.length || uploading} onClick={() => onUpload({ preventDefault() {} })}>{uploading ? 'Uploading…' : 'Start Upload'}</Button></div>
+      </Modal>
       {uploadConflicts && (
         <Modal
           open

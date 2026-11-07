@@ -100,7 +100,8 @@ export function MovieUploadModal({
             </div>
           </div>
         ) : (
-          <div className="movie-selected-file-badge">
+          <ul className="storage-upload-file-list">
+            <li className="storage-upload-file-item">
             <div className="flex items-center gap-2 overflow-hidden">
               <Video size={18} className="text-blue-600 shrink-0" />
               <span className="truncate">{selectedFile.name}</span>
@@ -118,7 +119,8 @@ export function MovieUploadModal({
                 <X size={16} />
               </button>
             )}
-          </div>
+            </li>
+          </ul>
         )}
 
         {uploading && uploadProgress && (

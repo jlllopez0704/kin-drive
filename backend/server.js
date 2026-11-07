@@ -28,6 +28,9 @@ app.get('/api', (req, res) => {
     });
 });
 
+// Guest movies API (public access protected by GUEST_MOVIE_ACCESS_CODE)
+app.use('/api/guest/movies', require('./routes/guestMovies'));
+
 const basicAuth = require('./middleware/auth');
 
 // Auth API (login is public, /me is protected)
@@ -57,7 +60,7 @@ app.use(
 app.use(
     '/api/files',
     (req, res, next) => {
-        if (req.method === 'GET' && req.path.startsWith('/download/')) return next();
+        if ((req.method === 'GET' || req.method === 'HEAD') && req.path.startsWith('/download/')) return next();
         return basicAuth(req, res, next);
     },
     require('./routes/files')

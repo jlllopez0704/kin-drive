@@ -37,7 +37,7 @@ export function AppLayout({
       <footer className="app-shell-footer">
         <div className="footer-content">
           <div className="footer-brand">
-            <img src="/kindrive-icon.png" alt="" className="footer-logo-img" />
+            <img src={`${import.meta.env.BASE_URL}kindrive-icon.png`} alt="" className="footer-logo-img" />
             <strong>KinDrive</strong>
             <span className="footer-divider">•</span>
             <span>Your family, organized & protected</span>

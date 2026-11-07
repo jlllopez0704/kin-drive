@@ -406,3 +406,372 @@
   border-radius: 10px;
   outline: none;
 }
+
+/* =========================================================
+   Guest Movies Portal (Standalone Route)
+   ========================================================= */
+
+.guest-portal-root {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: radial-gradient(circle at 50% 20%, #1e293b 0%, #0f172a 100%);
+}
+
+.guest-lock-card {
+  width: 100%;
+  max-width: 440px;
+  background: #ffffff;
+  border-radius: 20px;
+  padding: 36px 32px;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(255, 255, 255, 0.1);
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.guest-brand-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  padding: 4px 12px 4px 6px;
+  border-radius: 999px;
+  margin-bottom: 24px;
+}
+
+.guest-brand-icon {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.guest-badge-text {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #3b82f6;
+}
+
+.guest-lock-icon-wrap {
+  width: 56px;
+  height: 56px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 16px;
+}
+
+.guest-lock-title {
+  font-size: 24px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 8px;
+}
+
+.guest-lock-subtitle {
+  font-size: 14px;
+  color: #64748b;
+  margin: 0 0 24px;
+  line-height: 1.5;
+}
+
+.guest-code-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.guest-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.guest-code-input {
+  height: 48px;
+  font-size: 15px;
+  padding: 0 46px 0 16px;
+  border-radius: 12px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  transition: all 0.2s ease;
+}
+
+.guest-code-input:focus {
+  border-color: #2563eb;
+  background: #ffffff;
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.12);
+}
+
+.guest-visibility-toggle {
+  position: absolute;
+  right: 12px;
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.15s;
+}
+
+.guest-visibility-toggle:hover {
+  color: #334155;
+}
+
+.guest-error-alert {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 13px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  text-align: left;
+}
+
+.guest-submit-btn {
+  height: 48px;
+  font-size: 15px;
+  font-weight: 600;
+  border-radius: 12px;
+  background: #2563eb;
+  color: #ffffff;
+  transition: all 0.2s;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+}
+
+.guest-submit-btn:hover:not(:disabled) {
+  background: #1d4ed8;
+  transform: translateY(-1px);
+}
+
+.guest-lock-footer {
+  margin-top: 24px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+/* Unlocked Cinema Layout */
+.guest-cinema-root {
+  min-height: 100vh;
+  background: #0b1120;
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+}
+
+.guest-cinema-topbar {
+  background: rgba(15, 23, 42, 0.85);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  position: sticky;
+  top: 0;
+  z-index: 40;
+}
+
+.guest-cinema-topbar-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 14px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.guest-cinema-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.guest-cinema-logo {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: #ffffff;
+  padding: 4px;
+  object-fit: contain;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+.guest-cinema-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.guest-cinema-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: -0.01em;
+}
+
+.guest-pill-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  background: rgba(37, 99, 235, 0.25);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.guest-cinema-tagline {
+  font-size: 12px;
+  color: #94a3b8;
+  margin: 2px 0 0;
+}
+
+.guest-cinema-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.guest-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.guest-search-box svg {
+  position: absolute;
+  left: 12px;
+  color: #64748b;
+  pointer-events: none;
+}
+
+.guest-search-input {
+  height: 38px;
+  padding: 0 12px 0 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(30, 41, 59, 0.7);
+  color: #f8fafc;
+  font-size: 13px;
+  width: 220px;
+  outline: none;
+  transition: all 0.2s;
+}
+
+.guest-search-input:focus {
+  border-color: #3b82f6;
+  background: rgba(30, 41, 59, 0.95);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
+}
+
+.guest-lock-exit-btn {
+  height: 38px;
+  gap: 6px;
+  border-color: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+  font-size: 13px;
+  border-radius: 10px;
+  transition: all 0.2s;
+}
+
+.guest-lock-exit-btn:hover {
+  background: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.3);
+}
+
+.guest-cinema-content {
+  max-width: 1200px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 32px 20px 48px;
+  flex: 1;
+}
+
+.guest-cinema-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 24px;
+}
+
+.guest-header-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.guest-header-meta h2 {
+  font-size: 22px;
+  font-weight: 700;
+  color: #ffffff;
+  margin: 0;
+}
+
+.guest-count-pill {
+  font-size: 12px;
+  color: #94a3b8;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.guest-loading-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 80px 0;
+  color: #94a3b8;
+  font-size: 14px;
+}
+
+/* Movie cards dark cinema adaptation */
+.guest-cinema-root .movie-card {
+  background: #151e2e;
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 10px 20px -5px rgba(0, 0, 0, 0.3);
+}
+
+.guest-cinema-root .movie-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(59, 130, 246, 0.5);
+  box-shadow: 0 16px 28px -6px rgba(0, 0, 0, 0.5);
+}
+
+.guest-cinema-root .movie-poster-box {
+  background: linear-gradient(145deg, #1e293b, #0f172a);
+}
+
+.guest-cinema-root .movie-title {
+  color: #f1f5f9;
+}
+
+.guest-cinema-root .movie-meta {
+  color: #64748b;
+  border-top-color: rgba(255, 255, 255, 0.06);
+}
+
+.guest-cinema-root .movie-action-btn {
+  background: rgba(37, 99, 235, 0.2);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+}
+
+.guest-cinema-root .movie-action-btn:hover {
+  background: #2563eb;
+  color: #ffffff;
+}

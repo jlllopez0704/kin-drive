@@ -2,7 +2,7 @@
 import { useEffect, useState, useRef } from 'react'
 import AppLayout from './components/layouts/AppLayout'
 import { Button } from "@/components/ui/button"
-import { FeedbackPrompt } from "@/components/ui/FeedbackPrompt"
+import { Toaster, toast } from "@/components/ui/toast"
 import Families from './features/families/Families'
 import AddFamilyMember from './features/families/AddFamilyMember'
 import Directories from './features/directories/Directories'
@@ -218,10 +218,8 @@ function MainApp() {
     try {
       await ensureAccessToken()
     } catch (err) {
-      setUploadFeedback({
-        type: 'error',
-        message: err.message || 'Your session expired. Sign in again to upload files.',
-      })
+      toast.add({ type: 'error', title: 'Upload failed', description: err.message || 'Your session expired. Sign in again to upload files.' })
+      setUploadFeedback(null)
       return
     }
 
@@ -285,26 +283,20 @@ function MainApp() {
           fileInputRef.current.value = ''
         }
         await loadFiles(currentFolder)
-        setUploadFeedback({
-          type: 'success',
-          message: data.message || `Successfully uploaded ${filesToUpload.length} file${filesToUpload.length === 1 ? '' : 's'} or image${filesToUpload.length === 1 ? '' : 's'}.`,
-        })
+        toast.add({ type: 'success', title: 'Upload complete', description: data.message || `Successfully uploaded ${filesToUpload.length} file${filesToUpload.length === 1 ? '' : 's'}.` })
       } else {
         if (xhr.status === 409 && Array.isArray(data.conflicts)) {
           setUploadConflicts(data.conflicts)
           return
         }
-        setUploadFeedback({
-          type: 'error',
-          message: data.message || `Upload failed with status ${xhr.status}`,
-        })
+        toast.add({ type: 'error', title: 'Upload failed', description: data.message || `Upload failed with status ${xhr.status}` })
       }
     }
 
     xhr.onerror = () => {
       setUploading(false)
       setUploadProgress(null)
-      setUploadFeedback({ type: 'error', message: 'File or image upload failed due to a network error.' })
+      toast.add({ type: 'error', title: 'Upload failed', description: 'File upload failed due to a network error.' })
     }
 
     xhr.open('POST', '/api/files')
@@ -602,13 +594,7 @@ function MainApp() {
       activeTab={activeTab}
       onTabChange={setActiveTab}
     >
-      {uploadFeedback && (
-        <FeedbackPrompt
-          type={uploadFeedback.type}
-          message={uploadFeedback.message}
-          onClose={() => setUploadFeedback(null)}
-        />
-      )}
+      <Toaster />
       {error && <div className="error-message">{error}</div>}
       {userSuccessMessage && <div className="success-message">{userSuccessMessage}</div>}
 

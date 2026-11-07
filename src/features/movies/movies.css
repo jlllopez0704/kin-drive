@@ -345,6 +345,34 @@
   color: #0f172a;
 }
 
+.storage-upload-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+}
+
+.storage-upload-file-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  color: #0f172a;
+  font-size: 13px;
+}
+
+.storage-upload-file-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.storage-upload-file-size { flex-shrink: 0; color: #64748b; font-size: 12px; }
+.storage-upload-file-item button { flex: 0 0 auto; padding: 2px 6px; background: transparent; color: #64748b; }
+.storage-upload-file-item button:hover:not(:disabled) { background: #e2e8f0; color: #0f172a; }
+
 .movie-progress-wrapper {
   margin: 16px 0;
 }

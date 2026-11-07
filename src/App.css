@@ -259,6 +259,32 @@ footer {
   gap: 8px;
 }
 
+.file-upload-row .storage-upload-trigger-btn {
+  width: auto;
+  min-height: 36px;
+  padding: 8px 16px;
+  border: none;
+  border-radius: 9px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background 0.2s, transform 0.1s;
+}
+
+.file-upload-row .storage-upload-trigger-btn:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.file-upload-row .storage-upload-trigger-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.file-upload-row .storage-upload-trigger-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 .upload-progress-container {
   max-width: 500px;
   margin-top: 14px;
@@ -1756,12 +1782,22 @@ select:focus {
   justify-content: center;
   width: 32px;
   height: 32px;
+  flex: 0 0 32px;
+  padding: 0;
   border-radius: 8px;
   border: 1px solid #e2e8f0;
   background: transparent;
   color: #64748b;
+  font-weight: 400;
   cursor: pointer;
   transition: all 0.15s ease;
+}
+
+.drawer-header-close-btn svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
 }
 
 .drawer-header-close-btn:hover {
@@ -2261,14 +2297,14 @@ select:focus {
 }
 
 @media (max-width: 640px) {
-  .file-upload-row button[type="submit"] {
-    width: 42px;
-    min-width: 42px;
-    padding: 8px;
+  .file-upload-row {
+    flex-wrap: wrap;
   }
 
-  .upload-button-label {
-    display: none;
+  .file-upload-row .storage-upload-trigger-btn {
+    width: auto;
+    min-width: 0;
+    padding: 8px 16px;
   }
 }
 

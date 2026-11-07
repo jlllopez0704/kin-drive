@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { MoviePlayerModal } from './MoviePlayerModal';
 import { formatFileSize, formatMovieTitle, getMovieExtension } from './utils';
+import homepageImage from '@/assets/homepage.jpg.jpg';
 import './movies.css';
 
 const GUEST_STORAGE_KEY = 'kindrive_guest_token';
@@ -144,6 +145,11 @@ export default function GuestMoviesPage() {
   if (!authorized) {
     return (
       <main className="guest-portal-root">
+        <div
+          className="guest-portal-backdrop"
+          style={{ backgroundImage: `linear-gradient(rgba(15, 23, 42, 0.5), rgba(15, 23, 42, 0.5)), url(${homepageImage})` }}
+          aria-hidden="true"
+        />
         <div className="guest-lock-card">
           <div className="guest-brand-badge">
             <img

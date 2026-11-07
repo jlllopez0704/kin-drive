@@ -42,7 +42,7 @@ function isVideoFile(file) {
 }
 
 function MainApp() {
-  const { token, user: currentUser, ready: authReady, login, logout } = useAuth()
+  const { token, user: currentUser, ready: authReady, login, logout, setUser } = useAuth()
   const [loginForm, setLoginForm] = useState({ username: '', password: '' })
   const [showLoginPassword, setShowLoginPassword] = useState(false)
   const [loginLoading, setLoginLoading] = useState(false)
@@ -518,63 +518,65 @@ function MainApp() {
 
   if (!token) {
     return (
-      <>
-      <main className="homepage" style={{ backgroundImage: `linear-gradient(rgba(0,0,0,.28), rgba(0,0,0,.28)), url(${homepageImage})` }} aria-label="Lopez Family homepage">
-        <h1>Lopez Family</h1>
-      </main>
-      <main className="app login-container">
-        <div className="login-card">
-          <div className="login-logo-mark">
-            <img src={`${import.meta.env.BASE_URL}kindrive-icon.png`} alt="KinDrive" className="login-logo-img" />
-          </div>
-          <p className="eyebrow">WELCOME TO</p>
-          <h1>KinDrive</h1>
-          <p className="subtitle">Sign in to access your family space & storage</p>
+      <div className="login-screen">
+        <div
+          className="login-backdrop"
+          style={{ backgroundImage: `linear-gradient(rgba(15, 23, 42, 0.4), rgba(15, 23, 42, 0.4)), url(${homepageImage})` }}
+          aria-hidden="true"
+        />
+        <main className="login-container">
+          <div className="login-card">
+            <div className="login-logo-mark">
+              <img src={`${import.meta.env.BASE_URL}kindrive-icon.png`} alt="KinDrive" className="login-logo-img" />
+            </div>
+            <p className="eyebrow">WELCOME TO</p>
+            <h1>KinDrive</h1>
+            <p className="subtitle">Sign in to access your family space & storage</p>
 
-          {loginError && <div className="error-message">{loginError}</div>}
+            {loginError && <div className="error-message">{loginError}</div>}
 
-          <form onSubmit={handleLogin} className="login-form">
-            <label>
-              Username
-              <Input
-                type="text"
-                value={loginForm.username}
-                onChange={(e) => setLoginForm((prev) => ({ ...prev, username: e.target.value }))}
-                required
-                autoFocus
-                placeholder="Enter username"
-              />
-            </label>
-
-            <label>
-              Password
-              <span className="password-input-wrapper">
+            <form onSubmit={handleLogin} className="login-form">
+              <label>
+                Username
                 <Input
-                  type={showLoginPassword ? 'text' : 'password'}
-                  value={loginForm.password}
-                  onChange={(e) => setLoginForm((prev) => ({ ...prev, password: e.target.value }))}
+                  type="text"
+                  value={loginForm.username}
+                  onChange={(e) => setLoginForm((prev) => ({ ...prev, username: e.target.value }))}
                   required
-                  placeholder="Enter password"
+                  autoFocus
+                  placeholder="Enter username"
                 />
-                <button
-                  type="button"
-                  className="password-visibility-toggle"
-                  aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
-                  aria-pressed={showLoginPassword}
-                  onClick={() => setShowLoginPassword((visible) => !visible)}
-                >
-                  {showLoginPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              </span>
-            </label>
+              </label>
 
-            <Button type="submit" disabled={loginLoading} className="login-submit-btn">
-              {loginLoading ? 'Signing in...' : 'Sign In'}
-            </Button>
-          </form>
-        </div>
-      </main>
-      </>
+              <label>
+                Password
+                <span className="password-input-wrapper">
+                  <Input
+                    type={showLoginPassword ? 'text' : 'password'}
+                    value={loginForm.password}
+                    onChange={(e) => setLoginForm((prev) => ({ ...prev, password: e.target.value }))}
+                    required
+                    placeholder="Enter password"
+                  />
+                  <button
+                    type="button"
+                    className="password-visibility-toggle"
+                    aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showLoginPassword}
+                    onClick={() => setShowLoginPassword((visible) => !visible)}
+                  >
+                    {showLoginPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </span>
+              </label>
+
+              <Button type="submit" disabled={loginLoading} className="login-submit-btn">
+                {loginLoading ? 'Signing in...' : 'Sign In'}
+              </Button>
+            </form>
+          </div>
+        </main>
+      </div>
     )
   }
 
@@ -595,6 +597,7 @@ function MainApp() {
       filesCount={filePagination.total}
       usersCount={users.length}
       onLogout={handleLogout}
+      onUserUpdate={setUser}
       tabs={tabs}
       activeTab={activeTab}
       onTabChange={setActiveTab}

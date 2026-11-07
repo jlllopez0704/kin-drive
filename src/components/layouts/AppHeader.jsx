@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Menu, X } from 'lucide-react'
 import AppTabs from './AppTabs'
-import packageJson from '../../../package.json'
 import { Button } from "@/components/ui/button"
+import UserProfileModal from '@/features/auth/UserProfileModal'
 import {
   Drawer,
   DrawerContent,
@@ -19,12 +19,17 @@ export function AppHeader({
   filesCount = 0,
   usersCount = 0,
   onLogout,
+  onUserUpdate,
   tabs,
   activeTab,
   onTabChange,
 }) {
   const [open, setOpen] = useState(false)
+  const [showProfileModal, setShowProfileModal] = useState(false)
   const isHead = currentUser?.role === 'administrator'
+  const fullName = [currentUser?.first_name, currentUser?.last_name].filter(Boolean).join(' ').trim()
+  const displayName = fullName || currentUser?.name || currentUser?.username || 'User'
+  const initial = (currentUser?.first_name || currentUser?.name || currentUser?.username || 'U')[0].toUpperCase()
 
   const handleTabChange = (tabId) => {
     onTabChange(tabId)
@@ -66,7 +71,7 @@ export function AppHeader({
               )}
             </div>
             <h1 className="brand-title">
-              KinDrive <span className="brand-version">v{packageJson.version}</span>
+              KinDrive
             </h1>
             <p className="brand-tagline">Your family hub & secure shared vault</p>
           </div>
@@ -92,26 +97,23 @@ export function AppHeader({
           </div>
         </div>
 
-        <div className="user-profile-widget">
+        <div
+          className="user-profile-widget"
+          onClick={() => setShowProfileModal(true)}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setShowProfileModal(true) }}
+          title="View profile"
+        >
           <div className="user-avatar-circle">
-            {(currentUser?.name || currentUser?.username || 'U')[0].toUpperCase()}
+            {initial}
           </div>
           <div className="user-info">
             <span className="user-display-name">
-              {currentUser?.name || currentUser?.username || 'User'}
+              {displayName}
             </span>
             <span className="user-handle">@{currentUser?.username}</span>
           </div>
-
-          <Button
-            type="button"
-            onClick={onLogout}
-            className="sign-out-btn"
-            title="Sign out of KinDrive"
-          >
-            <span className="sign-out-icon">🚪</span>
-            <span>Sign Out</span>
-          </Button>
         </div>
       </div>
 
@@ -154,17 +156,57 @@ export function AppHeader({
 
             <DrawerFooter className="drawer-nav-footer">
               <div className="drawer-footer-user">
-                <div className="user-avatar-circle mini">
-                  {(currentUser?.name || currentUser?.username || 'U')[0].toUpperCase()}
+                <div
+                  className="drawer-footer-user-left"
+                  onClick={() => {
+                    setOpen(false)
+                    setShowProfileModal(true)
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      setOpen(false)
+                      setShowProfileModal(true)
+                    }
+                  }}
+                  style={{ cursor: 'pointer' }}
+                  title="View profile"
+                >
+                  <div className="user-avatar-circle mini">
+                    {initial}
+                  </div>
+                  <div className="drawer-footer-user-meta">
+                    <span className="drawer-footer-username">{displayName}</span>
+                    <span className="drawer-footer-role">{isHead ? '👑 Family Head' : '👤 Family Member'}</span>
+                  </div>
                 </div>
-                <div className="drawer-footer-user-meta">
-                  <span className="drawer-footer-username">{currentUser?.name || currentUser?.username}</span>
-                  <span className="drawer-footer-role">{isHead ? '👑 Family Head' : '👤 Family Member'}</span>
-                </div>
+
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false)
+                    onLogout?.()
+                  }}
+                  className="drawer-sign-out-btn"
+                  title="Sign out of KinDrive"
+                >
+                  <span className="sign-out-icon">🚪</span>
+                  <span>Sign Out</span>
+                </Button>
               </div>
             </DrawerFooter>
           </DrawerContent>
         </Drawer>
+      )}
+
+      {showProfileModal && (
+        <UserProfileModal
+          open={showProfileModal}
+          onClose={() => setShowProfileModal(false)}
+          currentUser={currentUser}
+          onUserUpdate={onUserUpdate}
+        />
       )}
     </header>
   )

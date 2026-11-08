@@ -22,6 +22,7 @@ const MAX_UPLOAD_FILE_SIZE = Number.isFinite(configuredUploadLimit) && configure
 const MAX_UPLOAD_FILES = 100;
 const PAGE_SIZE = 50;
 const DOWNLOAD_TICKET_TTL_MS = 5 * 60 * 1000;
+const GUEST_MOVIE_TICKET_TTL_MS = 15 * 60 * 1000;
 const LARGE_VIDEO_SIZE = 500 * 1024 * 1024;
 const VIDEO_EXTENSIONS = new Set(['.mp4', '.mkv', '.avi', '.mov', '.m4v', '.webm', '.mpeg', '.mpg']);
 
@@ -531,6 +532,54 @@ router.post('/download-ticket', (req, res) => {
         .run(hashToken(ticket), req.user.id, filePath, expiresAt);
     db.prepare('DELETE FROM download_tickets WHERE expires_at <= ?').run(Date.now());
     res.json({ url: `/api/files/download/${ticket}`, expiresAt });
+});
+
+// POST /api/files/guest-movie-ticket - Verify a movie PIN and issue guest playback access
+router.post('/guest-movie-ticket', (req, res) => {
+    const moviePath = typeof req.body.path === 'string' ? req.body.path.trim() : '';
+    const pin = req.body.pin;
+    const movieName = path.posix.basename(moviePath);
+    const extension = path.extname(movieName).toLowerCase();
+
+    if (!moviePath.startsWith('Movies/') || moviePath.slice('Movies/'.length).includes('/') || !VIDEO_EXTENSIONS.has(extension)) {
+        return res.status(404).json({ message: 'Movie not found.' });
+    }
+    if (typeof pin !== 'string' || !/^\d{6}$/.test(pin)) {
+        return res.status(400).json({ message: 'Enter the movie’s six-digit guest code.' });
+    }
+
+    const filePath = resolveStorageFile(moviePath);
+    if (!filePath || path.dirname(filePath) !== moviesDir || path.extname(filePath).toLowerCase() !== extension) {
+        return res.status(404).json({ message: 'Movie not found.' });
+    }
+    const lock = db.prepare('SELECT pin_hash FROM locks WHERE path = ? AND type = ?').get(moviePath, 'file');
+    if (!lock || !verifyPassword(pin, lock.pin_hash)) {
+        return res.status(401).json({ message: 'Incorrect guest code.' });
+    }
+
+    const ticket = createOpaqueToken();
+    const expiresAt = Date.now() + GUEST_MOVIE_TICKET_TTL_MS;
+    db.prepare('DELETE FROM download_tickets WHERE expires_at <= ?').run(Date.now());
+    db.prepare('INSERT INTO download_tickets (token_hash, user_id, file_path, expires_at) VALUES (?, NULL, ?, ?)')
+        .run(hashToken(ticket), moviePath, expiresAt);
+    res.json({
+        name: movieName,
+        streamUrl: `/api/files/guest-movie/${ticket}`,
+        expiresAt,
+    });
+});
+
+// GET /api/files/guest-movie/:ticket - Stream the movie scoped to a valid guest ticket
+router.get('/guest-movie/:ticket', (req, res) => {
+    const record = db.prepare('SELECT file_path FROM download_tickets WHERE token_hash = ? AND user_id IS NULL AND expires_at > ?')
+        .get(hashToken(req.params.ticket), Date.now());
+    if (!record) return res.status(404).json({ message: 'Guest movie access is invalid or expired.' });
+
+    const filePath = resolveStorageFile(record.file_path);
+    if (!filePath || path.dirname(filePath) !== moviesDir || !VIDEO_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
+        return res.status(404).json({ message: 'Movie not found.' });
+    }
+    return res.sendFile(filePath);
 });
 
 router.get('/download/:ticket', (req, res) => {

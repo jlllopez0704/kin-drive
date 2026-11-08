@@ -8,7 +8,13 @@ function authMiddleware(req, res, next) {
 
     const claims = verifyAccessToken(token);
     if (!claims) return res.status(401).json({ message: 'Access token is invalid or expired.' });
-    const user = db.prepare('SELECT id, username, name, role, auth_version, last_login_at FROM users WHERE id = ?').get(claims.sub);
+    const user = db.prepare(`
+        SELECT u.id, u.username, u.name, u.role, u.auth_version, u.last_login_at,
+               fm.first_name, fm.last_name
+        FROM users u
+        LEFT JOIN family_members fm ON fm.user_id = u.id
+        WHERE u.id = ?
+    `).get(claims.sub);
     const session = db.prepare(`
         SELECT id FROM refresh_tokens
         WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?
@@ -22,7 +28,15 @@ function authMiddleware(req, res, next) {
         return res.status(401).json({ message: 'Session expired – login date mismatch.' });
     }
 
-    req.user = { id: user.id, username: user.username, name: user.name || user.username, role: user.role || 'standard' };
+    const fullName = [user.first_name, user.last_name].filter(Boolean).join(' ').trim();
+    req.user = {
+        id: user.id,
+        username: user.username,
+        name: fullName || user.name || user.username,
+        first_name: user.first_name || '',
+        last_name: user.last_name || '',
+        role: user.role || 'standard',
+    };
     req.authSessionId = claims.sid;
     next();
 }

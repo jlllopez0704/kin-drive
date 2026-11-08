@@ -1,4 +1,5 @@
 import AppHeader from './AppHeader'
+import packageJson from '../../../package.json'
 
 export function AppLayout({
   currentUser,
@@ -6,6 +7,7 @@ export function AppLayout({
   filesCount = 0,
   usersCount = 0,
   onLogout,
+  onUserUpdate,
   tabs,
   activeTab,
   onTabChange,
@@ -21,6 +23,7 @@ export function AppLayout({
             filesCount={filesCount}
             usersCount={usersCount}
             onLogout={onLogout}
+            onUserUpdate={onUserUpdate}
             tabs={tabs}
             activeTab={activeTab}
             onTabChange={onTabChange}
@@ -37,12 +40,11 @@ export function AppLayout({
       <footer className="app-shell-footer">
         <div className="footer-content">
           <div className="footer-brand">
-            <img src="/kindrive-icon.png" alt="" className="footer-logo-img" />
             <strong>KinDrive</strong>
             <span className="footer-divider">•</span>
             <span>Your family, organized & protected</span>
           </div>
-          <div className="footer-version">v1.2</div>
+          <div className="footer-version">v{packageJson.version}</div>
         </div>
       </footer>
     </div>

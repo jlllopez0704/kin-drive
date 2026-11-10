@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
+const { ZipArchive } = require('archiver');
 const db = require('../database/database');
 const { createOpaqueToken, hashToken } = require('../utils/tokens');
 const { hashPassword, verifyPassword } = require('../utils/auth');
@@ -15,10 +16,14 @@ const storageDir = process.env.STORAGE_BASE_DIR && process.env.STORAGE_BASE_DIR.
     : path.resolve(__dirname, '..', 'storage');
 const stagingDir = path.join(storageDir, '.uploads');
 const moviesDir = path.join(storageDir, 'Movies');
-const configuredUploadLimit = Number(process.env.MAX_UPLOAD_FILE_SIZE_BYTES);
+// Environment variable MAX_UPLOAD_FILE_SIZE_BYTES controls the max file size.
+// Set to 0, '0', or leave unset to allow unlimited file sizes for huge uploads.
+const configuredUploadLimit = process.env.MAX_UPLOAD_FILE_SIZE_BYTES !== undefined && process.env.MAX_UPLOAD_FILE_SIZE_BYTES !== ''
+    ? Number(process.env.MAX_UPLOAD_FILE_SIZE_BYTES)
+    : NaN;
 const MAX_UPLOAD_FILE_SIZE = Number.isFinite(configuredUploadLimit) && configuredUploadLimit > 0
     ? configuredUploadLimit
-    : 5 * 1024 * 1024 * 1024;
+    : Infinity;
 const MAX_UPLOAD_FILES = 100;
 const PAGE_SIZE = 50;
 const DOWNLOAD_TICKET_TTL_MS = 5 * 60 * 1000;
@@ -134,7 +139,7 @@ const upload = multer({
         },
     }),
     limits: {
-        fileSize: MAX_UPLOAD_FILE_SIZE,
+        fileSize: Number.isFinite(MAX_UPLOAD_FILE_SIZE) ? MAX_UPLOAD_FILE_SIZE : Infinity,
         files: MAX_UPLOAD_FILES,
     }
 });
@@ -419,8 +424,9 @@ router.delete('/folders', (req, res) => {
 
 // POST /api/files - Upload file to storage
 router.post('/', (req, res) => {
-    // Disable request timeout for this upload
+    // Disable request and response timeouts completely for this upload
     req.setTimeout(0);
+    res.setTimeout(0);
     if (req.socket) {
         req.socket.setTimeout(0);
     }
@@ -512,6 +518,70 @@ router.post('/', (req, res) => {
         // Process large movies in the background so the upload request is not held open.
         req.files.forEach((file) => optimizeLargeVideo(file.path));
     });
+});
+
+// POST /api/files/download-zip - Download multiple files as a single ZIP archive
+router.post('/download-zip', (req, res) => {
+    const { paths } = req.body;
+    if (!Array.isArray(paths) || paths.length < 2) {
+        return res.status(400).json({ message: 'At least 2 file paths are required.' });
+    }
+    if (paths.length > 200) {
+        return res.status(400).json({ message: 'Too many files selected. Maximum is 200.' });
+    }
+
+    // Validate all paths before starting the archive
+    const resolvedFiles = [];
+    for (const filePath of paths) {
+        if (typeof filePath !== 'string') {
+            return res.status(400).json({ message: 'Invalid file path.' });
+        }
+        const resolved = resolveStorageFile(filePath);
+        if (!resolved) {
+            return res.status(400).json({ message: `File not found or invalid path: ${filePath}` });
+        }
+        const lock = db.prepare('SELECT pin_hash FROM locks WHERE path = ?').get(filePath);
+        if (lock) {
+            return res.status(403).json({ message: `"${path.basename(filePath)}" is locked. Unlock it first to include in ZIP download.` });
+        }
+        resolvedFiles.push({ absolutePath: resolved, archiveName: path.basename(filePath) });
+    }
+
+    // Deduplicate archive entry names by appending (1), (2), etc.
+    const usedNames = new Map();
+    for (const file of resolvedFiles) {
+        const base = usedNames.get(file.archiveName) || 0;
+        if (base > 0) {
+            const ext = path.extname(file.archiveName);
+            const stem = path.basename(file.archiveName, ext);
+            file.archiveName = `${stem} (${base})${ext}`;
+        }
+        usedNames.set(file.archiveName, (usedNames.get(file.archiveName) || 0) + 1);
+    }
+
+    // Disable timeouts for large archive responses
+    req.setTimeout(0);
+    res.setTimeout(0);
+    if (req.socket) req.socket.setTimeout(0);
+
+    const archive = new ZipArchive({ store: true }); // store = no recompression (fast for already-compressed files)
+    archive.on('error', (err) => {
+        console.error('Archive error:', err);
+        if (!res.headersSent) {
+            res.status(500).json({ message: 'Failed to create ZIP archive.' });
+        }
+    });
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', 'attachment; filename="kindrive-files.zip"');
+
+    archive.pipe(res);
+
+    for (const file of resolvedFiles) {
+        archive.file(file.absolutePath, { name: file.archiveName });
+    }
+
+    archive.finalize();
 });
 
 router.post('/download-ticket', (req, res) => {

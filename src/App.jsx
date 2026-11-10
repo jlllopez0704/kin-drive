@@ -234,6 +234,8 @@ function MainApp() {
     filesToUpload.forEach((file) => formData.append('files', file))
 
     const xhr = new XMLHttpRequest()
+    // Disable timeout to allow huge file uploads without time limits
+    xhr.timeout = 0
     let lastLoaded = 0
     let lastTime = performance.now()
     let currentSpeed = 0
@@ -297,6 +299,12 @@ function MainApp() {
       setUploading(false)
       setUploadProgress(null)
       toast.add({ type: 'error', title: 'Upload failed', description: 'File upload failed due to a network error.' })
+    }
+
+    xhr.ontimeout = () => {
+      setUploading(false)
+      setUploadProgress(null)
+      toast.add({ type: 'error', title: 'Upload timed out', description: 'File upload timed out.' })
     }
 
     xhr.open('POST', '/api/files')

@@ -37,6 +37,8 @@ export const moviesApi = {
         formData.append('files', file);
 
         const xhr = new XMLHttpRequest();
+        // Disable timeout to allow huge movie files to upload without time limits
+        xhr.timeout = 0;
         let lastLoaded = 0;
         let lastTime = performance.now();
 
@@ -78,6 +80,10 @@ export const moviesApi = {
 
         xhr.onerror = () => {
           reject(new Error('Network error during movie upload.'));
+        };
+
+        xhr.ontimeout = () => {
+          reject(new Error('Movie upload timed out.'));
         };
 
         xhr.open('POST', '/api/files');

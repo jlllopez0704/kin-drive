@@ -1,5 +1,6 @@
 import AppHeader from './AppHeader'
 import packageJson from '../../../package.json'
+import homepageImage from '../../assets/homepage.jpg.jpg'
 
 export function AppLayout({
   currentUser,
@@ -11,6 +12,7 @@ export function AppLayout({
   tabs,
   activeTab,
   onTabChange,
+  backgroundImage = homepageImage,
   children,
 }) {
   return (
@@ -31,7 +33,16 @@ export function AppLayout({
         </div>
       </div>
 
-      <main className="app-shell-content">
+      <main
+        className="app-shell-content"
+        style={{
+          backgroundImage: `linear-gradient(115deg, rgba(8, 18, 31, 0.7), rgba(8, 18, 31, 0.3)), url(${backgroundImage || homepageImage})`,
+          backgroundPosition: 'center',
+          backgroundSize: 'cover',
+          backgroundRepeat: 'no-repeat',
+          backgroundAttachment: 'fixed',
+        }}
+      >
         <div className="app-shell-container">
           {children}
         </div>

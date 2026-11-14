@@ -7,6 +7,7 @@ import Families from './features/families/Families'
 import AddFamilyMember from './features/families/AddFamilyMember'
 import Directories from './features/directories/Directories'
 import Movies from './features/movies/Movies'
+import Settings from './features/settings/Settings'
 import './App.css'
 import homepageImage from './assets/homepage.jpg.jpg'
 import { Input } from "@/components/ui/input"
@@ -66,6 +67,57 @@ function MainApp() {
 
   const [activeTab, setActiveTab] = useState('home')
   const [moviesCount, setMoviesCount] = useState(0)
+
+  const [theme, setTheme] = useState(() => localStorage.getItem('kindrive_theme') || 'system')
+  const [customBackground, setCustomBackground] = useState(() => localStorage.getItem('kindrive_custom_background') || null)
+
+  useEffect(() => {
+    const applyTheme = (currentTheme) => {
+      const root = document.documentElement
+      if (currentTheme === 'dark') {
+        root.classList.add('dark')
+      } else if (currentTheme === 'light') {
+        root.classList.remove('dark')
+      } else {
+        const isSystemDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+        if (isSystemDark) {
+          root.classList.add('dark')
+        } else {
+          root.classList.remove('dark')
+        }
+      }
+    }
+
+    applyTheme(theme)
+
+    if (theme === 'system') {
+      const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
+      const handleChange = (e) => {
+        if (e.matches) {
+          document.documentElement.classList.add('dark')
+        } else {
+          document.documentElement.classList.remove('dark')
+        }
+      }
+      mediaQuery.addEventListener('change', handleChange)
+      return () => mediaQuery.removeEventListener('change', handleChange)
+    }
+  }, [theme])
+
+  const handleThemeChange = (newTheme) => {
+    setTheme(newTheme)
+    localStorage.setItem('kindrive_theme', newTheme)
+  }
+
+  const handleApplyBackground = (dataUrl) => {
+    setCustomBackground(dataUrl)
+    localStorage.setItem('kindrive_custom_background', dataUrl)
+  }
+
+  const handleResetBackground = () => {
+    setCustomBackground(null)
+    localStorage.removeItem('kindrive_custom_background')
+  }
 
   useEffect(() => {
     const clearExpiredSessionData = () => {
@@ -588,6 +640,7 @@ function MainApp() {
     ] : []),
     { id: 'movies', label: 'Movies', icon: '🎬', count: moviesCount },
     { id: 'storage', label: 'Storage', icon: '📁', count: filePagination.total },
+    { id: 'settings', label: 'Settings', icon: '⚙️' },
   ]
 
   return (
@@ -601,13 +654,14 @@ function MainApp() {
       tabs={tabs}
       activeTab={activeTab}
       onTabChange={setActiveTab}
+      backgroundImage={customBackground || homepageImage}
     >
       <Toaster />
       {error && <div className="error-message">{error}</div>}
       {userSuccessMessage && <div className="success-message">{userSuccessMessage}</div>}
 
-      {activeTab === 'home' && <main className="homepage" style={{ backgroundImage: `linear-gradient(115deg, rgba(8,18,31,.7), rgba(8,18,31,.12)), url(${homepageImage})` }} aria-label="Lopez Family home">
-        <section className="home-hero-copy">
+      {activeTab === 'home' && <section className="homepage" aria-label="Lopez Family home">
+        <div className="home-hero-copy">
           <span className="home-kicker">YOUR FAMILY, IN ONE PLACE</span>
           <h1>Lopez Family</h1>
           <p className="home-intro">A private space to keep your people close and your family’s memories within reach.</p>
@@ -616,8 +670,8 @@ function MainApp() {
             <article className="home-feature"><span>🎬</span><div><h2>Family movies</h2><p>Save and revisit the videos that bring everyone together.</p></div></article>
             <article className="home-feature"><span>👨‍👩‍👧‍👦</span><div><h2>One family space</h2><p>Organize family members and share a home base.</p></div></article>
           </div>
-        </section>
-      </main>}
+        </div>
+      </section>}
       <AddFamilyMember
         visible={currentUser?.role === 'administrator' && (activeTab === 'all' || activeTab === 'add-member')}
         form={form} onChange={handleChange} onSubmit={handleSubmit} saving={saving}
@@ -661,6 +715,15 @@ function MainApp() {
         onDeleteFolder={handleFolderDelete} onDeleteFile={handleFileDelete} formatFileSize={formatFileSize}
         formatFileType={formatFileType} isVideoFile={isVideoFile}
         storageInfo={storageInfo}
+      />
+      <Settings
+        visible={activeTab === 'all' || activeTab === 'settings'}
+        theme={theme}
+        onThemeChange={handleThemeChange}
+        customBackground={customBackground}
+        onApplyBackground={handleApplyBackground}
+        onResetBackground={handleResetBackground}
+        defaultBackground={homepageImage}
       />
       {/* Storage UI is encapsulated in Directories. */}
     </AppLayout>

@@ -157,6 +157,56 @@ function getSafeFilePath(filename) {
     return { safeName, resolvedPath };
 }
 
+// Helpers for file ownership and role-based access
+function isUserAdmin(user) {
+    return Boolean(user && user.role === 'administrator');
+}
+
+function getUserOwnedPathSet(userId) {
+    const rows = db.prepare('SELECT path FROM file_ownership WHERE user_id = ?').all(userId);
+    return new Set(rows.map((r) => r.path));
+}
+
+function getOwnershipDetailsMap(paths) {
+    if (!paths || paths.length === 0) return new Map();
+    const placeholders = paths.map(() => '?').join(',');
+    const rows = db.prepare(`
+        SELECT fo.path, fo.user_id, fo.type,
+               u.username, u.name,
+               fm.first_name, fm.last_name
+        FROM file_ownership fo
+        JOIN users u ON fo.user_id = u.id
+        LEFT JOIN family_members fm ON fm.user_id = u.id
+        WHERE fo.path IN (${placeholders})
+    `).all(...paths);
+
+    const map = new Map();
+    for (const row of rows) {
+        const fullName = [row.first_name, row.last_name].filter(Boolean).join(' ').trim();
+        map.set(row.path, {
+            id: row.user_id,
+            username: row.username,
+            name: fullName || row.name || row.username,
+            type: row.type
+        });
+    }
+    return map;
+}
+
+function checkItemAccess(user, relPath, type = null) {
+    if (!user) return false;
+    if (isUserAdmin(user)) return true;
+    if (!relPath) return true; // root storage is accessible
+    let query = 'SELECT user_id FROM file_ownership WHERE path = ?';
+    const params = [relPath];
+    if (type) {
+        query += ' AND type = ?';
+        params.push(type);
+    }
+    const record = db.prepare(query).get(...params);
+    return Boolean(record && record.user_id === user.id);
+}
+
 // GET /api/files/browse?folder= - List files and folders at a storage path
 router.get('/browse', (req, res) => {
     const currentFolder = req.query.folder || '';
@@ -165,12 +215,19 @@ router.get('/browse', (req, res) => {
         return res.status(404).json({ message: 'Folder not found.' });
     }
 
+    if (currentFolder && !checkItemAccess(req.user, currentFolder, 'folder')) {
+        return res.status(403).json({ message: 'You do not have permission to view this folder.' });
+    }
+
     try {
         const lockRows = db.prepare('SELECT path FROM locks').all();
         const lockedPaths = new Set(lockRows.map((r) => r.path));
 
+        const isAdmin = isUserAdmin(req.user);
+        const ownedPaths = isAdmin ? null : getUserOwnedPathSet(req.user.id);
+
         const entries = fs.readdirSync(directory, { withFileTypes: true });
-        const matchingFiles = entries
+        let matchingFiles = entries
             .filter((entry) => entry.isFile())
             .map((entry) => {
                 const filePath = path.join(directory, entry.name);
@@ -186,7 +243,14 @@ router.get('/browse', (req, res) => {
                     url: `/api/files/item?path=${encodeURIComponent(relativePath)}`,
                     isLocked: lockedPaths.has(relativePath)
                 };
-            })
+            });
+
+        // Filter files by ownership if normal family member
+        if (!isAdmin) {
+            matchingFiles = matchingFiles.filter((file) => ownedPaths.has(file.path));
+        }
+
+        matchingFiles = matchingFiles
             .filter((file) => !req.query.search || file.name.toLowerCase().includes(String(req.query.search).toLowerCase()))
             .filter((file) => {
                 const format = String(req.query.format || '').toLowerCase();
@@ -220,7 +284,7 @@ router.get('/browse', (req, res) => {
         const page = Math.min(requestedPage, Math.max(1, totalPages));
         const files = matchingFiles.slice((page - 1) * pageSize, page * pageSize);
 
-        const folders = entries
+        let folders = entries
             .filter((entry) => entry.isDirectory() && entry.name !== '.uploads')
             .map((entry) => {
                 const folderPath = currentFolder ? `${currentFolder}/${entry.name}` : entry.name;
@@ -229,8 +293,25 @@ router.get('/browse', (req, res) => {
                     path: folderPath,
                     isLocked: lockedPaths.has(folderPath)
                 };
-            })
-            .sort((a, b) => a.name.localeCompare(b.name));
+            });
+
+        // Filter folders by ownership if normal family member
+        if (!isAdmin) {
+            folders = folders.filter((folder) => ownedPaths.has(folder.path));
+        }
+
+        folders.sort((a, b) => a.name.localeCompare(b.name));
+
+        // Attach uploader ownership details to files and folders
+        const allPathsToLookup = [...files.map((f) => f.path), ...folders.map((f) => f.path)];
+        const ownershipMap = getOwnershipDetailsMap(allPathsToLookup);
+
+        for (const file of files) {
+            file.uploader = ownershipMap.get(file.path) || null;
+        }
+        for (const folder of folders) {
+            folder.uploader = ownershipMap.get(folder.path) || null;
+        }
 
         let storage = null;
         try {
@@ -273,7 +354,10 @@ router.get('/storage', (_req, res) => {
 // GET /api/files - Keep the original root-level file listing for existing clients
 router.get('/', (req, res) => {
     try {
-        const files = fs.readdirSync(storageDir, { withFileTypes: true })
+        const isAdmin = isUserAdmin(req.user);
+        const ownedPaths = isAdmin ? null : getUserOwnedPathSet(req.user.id);
+
+        let files = fs.readdirSync(storageDir, { withFileTypes: true })
             .filter((entry) => entry.isFile())
             .map((entry) => {
                 const filePath = path.join(storageDir, entry.name);
@@ -286,8 +370,19 @@ router.get('/', (req, res) => {
                     updated_at: stats.mtime,
                     url: `/api/files/${encodeURIComponent(entry.name)}`
                 };
-            })
-            .sort((a, b) => b.updated_at - a.updated_at);
+            });
+
+        if (!isAdmin) {
+            files = files.filter((file) => ownedPaths.has(file.name));
+        }
+
+        files.sort((a, b) => b.updated_at - a.updated_at);
+
+        const ownershipMap = getOwnershipDetailsMap(files.map((f) => f.name));
+        for (const file of files) {
+            file.uploader = ownershipMap.get(file.name) || null;
+        }
+
         res.json(files);
     } catch (err) {
         res.status(500).json({ message: `Failed to read storage directory: ${err.message}` });
@@ -300,19 +395,24 @@ router.get('/folders', (req, res) => {
         const lockRows = db.prepare('SELECT path FROM locks WHERE type = ?').all('folder');
         const lockedPaths = new Set(lockRows.map((r) => r.path));
 
+        const isAdmin = isUserAdmin(req.user);
+        const ownedPaths = isAdmin ? null : getUserOwnedPathSet(req.user.id);
+
         function scanDirectories(dir, relativePath = '') {
             const entries = fs.readdirSync(dir, { withFileTypes: true });
             const list = [];
             for (const entry of entries) {
                 if (entry.isDirectory() && entry.name !== '.uploads') {
                     const folderPath = relativePath ? `${relativePath}/${entry.name}` : entry.name;
-                    list.push({
-                        name: entry.name,
-                        path: folderPath,
-                        isLocked: lockedPaths.has(folderPath),
-                    });
-                    const fullSubPath = path.join(dir, entry.name);
-                    list.push(...scanDirectories(fullSubPath, folderPath));
+                    if (isAdmin || ownedPaths.has(folderPath)) {
+                        list.push({
+                            name: entry.name,
+                            path: folderPath,
+                            isLocked: lockedPaths.has(folderPath),
+                        });
+                        const fullSubPath = path.join(dir, entry.name);
+                        list.push(...scanDirectories(fullSubPath, folderPath));
+                    }
                 }
             }
             return list;
@@ -349,14 +449,26 @@ router.post('/folders', (req, res) => {
         return res.status(404).json({ message: 'Parent folder not found.' });
     }
 
+    if (parent && !checkItemAccess(req.user, parent, 'folder')) {
+        return res.status(403).json({ message: 'You do not have permission to create a folder inside this folder.' });
+    }
+
     const folderPath = path.join(parentDirectory, name);
+    const newRelativePath = parent ? `${parent}/${name}` : name;
     try {
         fs.mkdirSync(folderPath);
+
+        db.prepare(`
+            INSERT INTO file_ownership (path, user_id, type)
+            VALUES (?, ?, 'folder')
+            ON CONFLICT(path) DO UPDATE SET user_id = excluded.user_id, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        `).run(newRelativePath, req.user.id);
+
         res.status(201).json({
             message: 'Folder created successfully.',
             folder: {
                 name,
-                path: parent ? `${parent}/${name}` : name
+                path: newRelativePath
             }
         });
     } catch (err) {
@@ -379,6 +491,10 @@ router.patch('/folders', (req, res) => {
         return res.status(400).json({ message: 'Enter a valid folder name.' });
     }
 
+    if (!checkItemAccess(req.user, folder, 'folder')) {
+        return res.status(403).json({ message: 'You do not have permission to rename this folder.' });
+    }
+
     try {
         const newFolderPath = parent ? `${parent}/${name}` : name;
         fs.renameSync(sourceDirectory, path.join(parentDirectory, name));
@@ -391,6 +507,13 @@ router.patch('/folders', (req, res) => {
             for (const cl of childLocks) {
                 const updatedPath = newPrefix + cl.path.slice(oldPrefix.length);
                 db.prepare('UPDATE locks SET path = ? WHERE id = ?').run(updatedPath, cl.id);
+            }
+
+            db.prepare('UPDATE file_ownership SET path = ? WHERE path = ?').run(newFolderPath, folder);
+            const childOwnerships = db.prepare('SELECT id, path FROM file_ownership WHERE path LIKE ?').all(`${oldPrefix}%`);
+            for (const co of childOwnerships) {
+                const updatedPath = newPrefix + co.path.slice(oldPrefix.length);
+                db.prepare('UPDATE file_ownership SET path = ? WHERE id = ?').run(updatedPath, co.id);
             }
         } catch {
             // ignore lock migration errors
@@ -409,10 +532,15 @@ router.delete('/folders', (req, res) => {
     const directory = resolveStorageDirectory(folder);
     if (!directory || !folder) return res.status(400).json({ message: 'Invalid folder path.' });
 
+    if (!checkItemAccess(req.user, folder, 'folder')) {
+        return res.status(403).json({ message: 'You do not have permission to delete this folder.' });
+    }
+
     try {
         fs.rmSync(directory, { recursive: true, force: false });
         try {
             db.prepare('DELETE FROM locks WHERE path = ? OR path LIKE ?').run(folder, `${folder}/%`);
+            db.prepare('DELETE FROM file_ownership WHERE path = ? OR path LIKE ?').run(folder, `${folder}/%`);
         } catch {
             // ignore
         }
@@ -448,6 +576,10 @@ router.post('/', (req, res) => {
         }
 
         const folder = req.body.folder || '';
+        if (folder && !checkItemAccess(req.user, folder, 'folder')) {
+            cleanupStaging(req);
+            return res.status(403).json({ message: 'You do not have permission to upload files to this folder.' });
+        }
         const conflictAction = req.body.conflictAction;
         const destination = resolveStorageDirectory(folder);
         if (!destination) {
@@ -500,6 +632,27 @@ router.post('/', (req, res) => {
         }
         cleanupStaging(req);
 
+        // Record ownership for each uploaded file
+        const insertFileOwnership = db.prepare(`
+            INSERT INTO file_ownership (path, user_id, type)
+            VALUES (?, ?, 'file')
+            ON CONFLICT(path) DO UPDATE SET user_id = excluded.user_id, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        `);
+        const insertManyOwnership = db.transaction((filesList) => {
+            for (const file of filesList) {
+                const filePath = req.body.folder ? `${req.body.folder}/${file.filename}` : file.filename;
+                insertFileOwnership.run(filePath, req.user.id);
+            }
+        });
+        insertManyOwnership(req.files);
+
+        const uploaderInfo = {
+            id: req.user.id,
+            username: req.user.username,
+            name: req.user.name,
+            type: 'file'
+        };
+
         res.status(201).json({
             message: 'Files uploaded successfully.',
             files: req.files.map((file) => {
@@ -510,7 +663,8 @@ router.post('/', (req, res) => {
                     original_name: file.originalname,
                     size: file.size,
                     mimetype: file.mimetype,
-                    url: `/api/files/item?path=${encodeURIComponent(filePath)}`
+                    url: `/api/files/item?path=${encodeURIComponent(filePath)}`,
+                    uploader: uploaderInfo
                 };
             })
         });
@@ -535,6 +689,9 @@ router.post('/download-zip', (req, res) => {
     for (const filePath of paths) {
         if (typeof filePath !== 'string') {
             return res.status(400).json({ message: 'Invalid file path.' });
+        }
+        if (!checkItemAccess(req.user, filePath, 'file')) {
+            return res.status(403).json({ message: `You do not have permission to download "${path.basename(filePath)}".` });
         }
         const resolved = resolveStorageFile(filePath);
         if (!resolved) {
@@ -584,9 +741,84 @@ router.post('/download-zip', (req, res) => {
     archive.finalize();
 });
 
+// POST /api/files/download-folder-zip - Download an entire folder and its contents as a compressed ZIP archive
+router.post('/download-folder-zip', (req, res) => {
+    const { folder, pin } = req.body;
+    if (typeof folder !== 'string' || !folder.trim()) {
+        return res.status(400).json({ message: 'Folder path is required.' });
+    }
+
+    const folderPath = folder.trim();
+    const directory = resolveStorageDirectory(folderPath);
+    if (!directory) {
+        return res.status(404).json({ message: 'Folder not found or invalid path.' });
+    }
+
+    if (!checkItemAccess(req.user, folderPath, 'folder')) {
+        return res.status(403).json({ message: 'You do not have permission to download this folder.' });
+    }
+
+    // Check if the target folder is locked
+    const folderLock = db.prepare('SELECT pin_hash FROM locks WHERE path = ?').get(folderPath);
+    if (folderLock) {
+        if (!pin || !verifyPassword(pin, folderLock.pin_hash)) {
+            return res.status(403).json({ message: 'This folder is locked. PIN verification required.', requiresPin: true });
+        }
+    }
+
+    // Check if any descendant items inside this folder are locked
+    const childLocks = db.prepare('SELECT path, pin_hash FROM locks WHERE path LIKE ?').all(`${folderPath}/%`);
+    for (const cl of childLocks) {
+        if (!pin || !verifyPassword(pin, cl.pin_hash)) {
+            return res.status(403).json({
+                message: `"${path.basename(cl.path)}" inside this folder is locked. Unlock it first to include in ZIP download.`
+            });
+        }
+    }
+
+    const folderName = path.basename(directory);
+    const safeArchiveName = folderName.replace(/[/\\?%*:|"<>]/g, '_') || 'folder';
+
+    // Disable timeouts for large archive responses
+    req.setTimeout(0);
+    res.setTimeout(0);
+    if (req.socket) req.socket.setTimeout(0);
+
+    const archive = new ZipArchive({ zlib: { level: 6 } });
+    archive.on('error', (err) => {
+        console.error('Folder archive error:', err);
+        if (!res.headersSent) {
+            res.status(500).json({ message: 'Failed to create ZIP archive.' });
+        }
+    });
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeArchiveName}.zip"`);
+
+    archive.pipe(res);
+
+    // Create root folder entry so even empty folders are preserved
+    archive.append(null, { name: `${folderName}/` });
+
+    // Recursively add directory contents
+    archive.directory(directory, folderName, (entryData) => {
+        const entryRel = entryData.name || '';
+        if (entryRel === '.uploads' || entryRel.startsWith('.uploads/') || entryRel.includes('/.uploads')) {
+            return false;
+        }
+        return entryData;
+    });
+
+    archive.finalize();
+});
+
 router.post('/download-ticket', (req, res) => {
     const filePath = typeof req.body.path === 'string' ? req.body.path : '';
     if (!resolveStorageFile(filePath)) return res.status(404).json({ message: 'File not found.' });
+
+    if (!checkItemAccess(req.user, filePath, 'file')) {
+        return res.status(403).json({ message: 'You do not have permission to access this file.' });
+    }
 
     const lock = db.prepare('SELECT pin_hash FROM locks WHERE path = ?').get(filePath);
     if (lock) {
@@ -671,6 +903,10 @@ router.get('/item', (req, res) => {
         return res.status(404).json({ message: 'File not found.' });
     }
 
+    if (!checkItemAccess(req.user, req.query.path, 'file')) {
+        return res.status(403).json({ message: 'You do not have permission to access this file.' });
+    }
+
     const filename = path.basename(filePath);
     if (req.query.download === 'true') {
         return res.download(filePath, filename);
@@ -684,6 +920,11 @@ router.patch('/item', (req, res) => {
     if (!filePath || path.extname(filePath).toLowerCase() !== '.txt') {
         return res.status(400).json({ message: 'Only .txt files can be updated.' });
     }
+
+    if (!checkItemAccess(req.user, req.body.path, 'file')) {
+        return res.status(403).json({ message: 'You do not have permission to update this file.' });
+    }
+
     if (typeof req.body.content !== 'string') {
         return res.status(400).json({ message: 'Text content is required.' });
     }
@@ -702,10 +943,15 @@ router.delete('/item', (req, res) => {
         return res.status(404).json({ message: 'File not found.' });
     }
 
+    if (!checkItemAccess(req.user, req.query.path, 'file')) {
+        return res.status(403).json({ message: 'You do not have permission to delete this file.' });
+    }
+
     try {
         fs.unlinkSync(filePath);
         try {
             db.prepare('DELETE FROM locks WHERE path = ?').run(req.query.path);
+            db.prepare('DELETE FROM file_ownership WHERE path = ?').run(req.query.path);
         } catch {
             // ignore
         }
@@ -728,6 +974,15 @@ router.post('/move', (req, res) => {
     const destDirectory = resolveStorageDirectory(destFolder);
     if (!destDirectory) {
         return res.status(400).json({ message: 'Destination folder does not exist or is invalid.' });
+    }
+
+    for (const relPath of targetPaths) {
+        if (!checkItemAccess(req.user, relPath, 'file')) {
+            return res.status(403).json({ message: `You do not have permission to move "${path.basename(relPath)}".` });
+        }
+    }
+    if (destFolder && !checkItemAccess(req.user, destFolder, 'folder')) {
+        return res.status(403).json({ message: 'You do not have permission to move files to this destination folder.' });
     }
 
     const moved = [];
@@ -769,6 +1024,7 @@ router.post('/move', (req, res) => {
 
             try {
                 db.prepare('UPDATE locks SET path = ? WHERE path = ?').run(newRelPath, relPath);
+                db.prepare('UPDATE file_ownership SET path = ? WHERE path = ?').run(newRelPath, relPath);
             } catch {
                 // ignore
             }
@@ -800,6 +1056,10 @@ router.get('/:filename', (req, res) => {
         return res.status(404).json({ message: 'File not found.' });
     }
 
+    if (!checkItemAccess(req.user, fileInfo.safeName, 'file')) {
+        return res.status(403).json({ message: 'You do not have permission to access this file.' });
+    }
+
     if (req.query.download === 'true') {
         return res.download(fileInfo.resolvedPath, fileInfo.safeName);
     }
@@ -815,8 +1075,18 @@ router.delete('/:filename', (req, res) => {
         return res.status(404).json({ message: 'File not found.' });
     }
 
+    if (!checkItemAccess(req.user, fileInfo.safeName, 'file')) {
+        return res.status(403).json({ message: 'You do not have permission to delete this file.' });
+    }
+
     try {
         fs.unlinkSync(fileInfo.resolvedPath);
+        try {
+            db.prepare('DELETE FROM locks WHERE path = ?').run(fileInfo.safeName);
+            db.prepare('DELETE FROM file_ownership WHERE path = ?').run(fileInfo.safeName);
+        } catch {
+            // ignore
+        }
         res.json({ message: 'File deleted successfully.', name: fileInfo.safeName });
     } catch (err) {
         res.status(500).json({ message: `Failed to delete file: ${err.message}` });
@@ -837,6 +1107,10 @@ router.post('/lock', (req, res) => {
     }
 
     const trimmedPath = itemPath.trim();
+    if (!checkItemAccess(req.user, trimmedPath, type)) {
+        return res.status(403).json({ message: 'You do not have permission to lock this item.' });
+    }
+
     if (type === 'folder') {
         const resolved = resolveStorageDirectory(trimmedPath);
         if (!resolved) {
@@ -882,6 +1156,10 @@ router.post('/verify-pin', (req, res) => {
     }
 
     const trimmedPath = itemPath.trim();
+    if (!checkItemAccess(req.user, trimmedPath)) {
+        return res.status(403).json({ success: false, verified: false, message: 'You do not have permission to access this item.' });
+    }
+
     const lock = db.prepare('SELECT pin_hash FROM locks WHERE path = ?').get(trimmedPath);
     if (!lock) {
         return res.json({ success: true, verified: true, isLocked: false });
@@ -902,6 +1180,11 @@ router.post('/unlock', (req, res) => {
         return res.status(400).json({ message: 'A valid path is required.' });
     }
     const trimmedPath = itemPath.trim();
+
+    if (!checkItemAccess(req.user, trimmedPath)) {
+        return res.status(403).json({ success: false, message: 'You do not have permission to unlock this item.' });
+    }
+
     const lock = db.prepare('SELECT pin_hash FROM locks WHERE path = ?').get(trimmedPath);
     if (!lock) {
         return res.json({ success: true, message: 'Item is not locked.', isLocked: false });

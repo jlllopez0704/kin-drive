@@ -67,7 +67,56 @@ db.exec(`
         updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     );
     CREATE INDEX IF NOT EXISTS locks_path_idx ON locks(path);
+
+    CREATE TABLE IF NOT EXISTS file_ownership (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        path TEXT UNIQUE NOT NULL,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        type TEXT NOT NULL CHECK(type IN ('folder', 'file')),
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS file_ownership_user_id_idx ON file_ownership(user_id);
+    CREATE INDEX IF NOT EXISTS file_ownership_path_idx ON file_ownership(path);
 `);
+
+// Backfill unowned storage files and folders to the first administrator
+try {
+    const adminUser = db.prepare("SELECT id FROM users WHERE role = 'administrator' ORDER BY id ASC LIMIT 1").get();
+    if (adminUser) {
+        const storageDirectory = process.env.STORAGE_BASE_DIR && process.env.STORAGE_BASE_DIR.trim()
+            ? path.resolve(process.env.STORAGE_BASE_DIR.trim())
+            : path.resolve(__dirname, '..', 'storage');
+
+        if (fs.existsSync(storageDirectory)) {
+            const insertOwnership = db.prepare(`
+                INSERT OR IGNORE INTO file_ownership (path, user_id, type)
+                VALUES (?, ?, ?)
+            `);
+
+            function seedDirectory(dir, relPath = '') {
+                const entries = fs.readdirSync(dir, { withFileTypes: true });
+                for (const entry of entries) {
+                    if (entry.name === '.uploads') continue;
+                    const itemRelPath = relPath ? `${relPath}/${entry.name}` : entry.name;
+                    if (entry.isDirectory()) {
+                        insertOwnership.run(itemRelPath, adminUser.id, 'folder');
+                        seedDirectory(path.join(dir, entry.name), itemRelPath);
+                    } else if (entry.isFile()) {
+                        insertOwnership.run(itemRelPath, adminUser.id, 'file');
+                    }
+                }
+            }
+
+            const seedTransaction = db.transaction(() => {
+                seedDirectory(storageDirectory);
+            });
+            seedTransaction();
+        }
+    }
+} catch (e) {
+    console.error('Warning: Failed to backfill file ownership:', e.message);
+}
 
 const userCount = db.prepare('SELECT COUNT(*) AS count FROM users').get().count;
 if (userCount === 0) {

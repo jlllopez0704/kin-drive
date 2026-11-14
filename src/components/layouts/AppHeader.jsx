@@ -155,46 +155,18 @@ export function AppHeader({
             </div>
 
             <DrawerFooter className="drawer-nav-footer">
-              <div className="drawer-footer-user">
-                <div
-                  className="drawer-footer-user-left"
-                  onClick={() => {
-                    setOpen(false)
-                    setShowProfileModal(true)
-                  }}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      setOpen(false)
-                      setShowProfileModal(true)
-                    }
-                  }}
-                  style={{ cursor: 'pointer' }}
-                  title="View profile"
-                >
-                  <div className="user-avatar-circle mini">
-                    {initial}
-                  </div>
-                  <div className="drawer-footer-user-meta">
-                    <span className="drawer-footer-username">{displayName}</span>
-                    <span className="drawer-footer-role">{isHead ? '👑 Family Head' : '👤 Family Member'}</span>
-                  </div>
-                </div>
-
-                <Button
-                  type="button"
-                  onClick={() => {
-                    setOpen(false)
-                    onLogout?.()
-                  }}
-                  className="drawer-sign-out-btn"
-                  title="Sign out of KinDrive"
-                >
-                  <span className="sign-out-icon">🚪</span>
-                  <span>Sign Out</span>
-                </Button>
-              </div>
+              <Button
+                type="button"
+                onClick={() => {
+                  setOpen(false)
+                  onLogout?.()
+                }}
+                className="drawer-sign-out-btn"
+                title="Sign out of KinDrive"
+              >
+                <span className="sign-out-icon">🚪</span>
+                <span>Sign Out</span>
+              </Button>
             </DrawerFooter>
           </DrawerContent>
         </Drawer>

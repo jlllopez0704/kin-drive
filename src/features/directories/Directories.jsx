@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ChevronLeft,
+  ChevronRight,
   Download,
   Eye,
   FileText,
   FolderInput,
   FolderPlus,
+  Info,
   Lock,
   MoreVertical,
   Play,
@@ -22,6 +25,14 @@ import { Label } from "@/components/ui/label";
 import { PinModal } from "@/components/ui/PinModal";
 import { FeedbackPrompt } from "@/components/ui/FeedbackPrompt";
 import { directoriesApi } from "./api";
+import { toast } from "@/components/ui/toast";
+import {
+  ContextMenu,
+  ContextMenuTrigger,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+} from "@/components/ui/context-menu";
 import {
   Select,
   SelectContent,
@@ -113,14 +124,15 @@ export default function Directories({
   const [noteForm, setNoteForm] = useState(false);
   const [noteName, setNoteName] = useState("note.txt");
   const [noteContent, setNoteContent] = useState("");
-  const [folderContextMenu, setFolderContextMenu] = useState(null);
-  const folderContextMenuRef = useRef(null);
+  const [downloadingFolderZip, setDownloadingFolderZip] = useState(null);
   const [fileActionMenu, setFileActionMenu] = useState(null);
   const fileActionMenuRef = useRef(null);
   const [noteTargetFolder, setNoteTargetFolder] = useState("");
   const [preview, setPreview] = useState(null);
   const [selectedFilesByPath, setSelectedFilesByPath] = useState({});
+  const [downloadingZip, setDownloadingZip] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [fileDetails, setFileDetails] = useState(null);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [uploadDragActive, setUploadDragActive] = useState(false);
   const [uploadConflictAction, setUploadConflictAction] = useState("skip");
@@ -203,22 +215,6 @@ export default function Directories({
       setUploadConflictAction("skip");
     }
   }
-  useEffect(() => {
-    if (!folderContextMenu) return undefined;
-
-    const dismiss = (event) => {
-      if (event.type === "keydown" && event.key !== "Escape") return;
-      if (event.type === "pointerdown" && folderContextMenuRef.current?.contains(event.target)) return;
-      setFolderContextMenu(null);
-    };
-
-    document.addEventListener("pointerdown", dismiss);
-    document.addEventListener("keydown", dismiss);
-    return () => {
-      document.removeEventListener("pointerdown", dismiss);
-      document.removeEventListener("keydown", dismiss);
-    };
-  }, [folderContextMenu]);
 
   useEffect(() => {
     if (!fileActionMenu) return undefined;
@@ -264,7 +260,6 @@ export default function Directories({
       y: top,
     });
   };
-  if (!visible) return null;
   const totalFiles = pagination?.total ?? files?.length ?? 0;
   const isClientPaginated = files.length > activeLimit;
   const matching = isClientPaginated
@@ -289,7 +284,6 @@ export default function Directories({
         : { ...selected, ...Object.fromEntries(matching.map((file) => [file.path, file])) },
     );
   const handleFolderLock = (folder) => {
-    setFolderContextMenu(null);
     if (folder.isLocked) {
       setPinModal({
         open: true,
@@ -364,6 +358,48 @@ export default function Directories({
     loadFiles(folder.path, 1, search);
   };
 
+  const handleDownloadFolderAsZip = (folder) => {
+    if (downloadingFolderZip) return;
+
+    const triggerDownload = async (pin) => {
+      setDownloadingFolderZip(folder.path);
+      try {
+        await directoriesApi.downloadFolderZip(folder.path, folder.name, pin);
+        toast.add({
+          type: "success",
+          title: "Download started",
+          description: `"${folder.name}" is downloading as ZIP.`,
+        });
+      } catch (err) {
+        toast.add({
+          type: "error",
+          title: "Download failed",
+          description: err.message || "Failed to download folder as ZIP.",
+        });
+      } finally {
+        setDownloadingFolderZip(null);
+      }
+    };
+
+    if (folder.isLocked) {
+      setPinModal({
+        open: true,
+        mode: "verify-open",
+        target: folder,
+        type: "folder",
+        title: `Locked Folder: "${folder.name}"`,
+        description: "This folder is locked. Enter the 6-digit PIN to download it.",
+        actionLabel: "Verify & Download",
+        onSuccessAction: (pin) => {
+          triggerDownload(pin);
+        },
+      });
+      return;
+    }
+
+    triggerDownload();
+  };
+
   const executeFileAction = (file, actionFn) => {
     if (file.isLocked) {
       setPinModal({
@@ -412,35 +448,104 @@ export default function Directories({
       console.error("Unable to open file:", error);
     }
   };
-  const previewFile = async (file, pin = null) => {
-    try {
-      const url = await onGetDownloadUrl(file.path, pin);
-      if (url) setPreview({ ...file, url });
-    } catch (error) {
-      console.error("Unable to preview file:", error);
-    }
-  };
+  const previewFile = useCallback(
+    async (file, pin = null) => {
+      try {
+        const url = await onGetDownloadUrl(file.path, pin);
+        if (url) setPreview({ ...file, url });
+      } catch (error) {
+        console.error("Unable to preview file:", error);
+      }
+    },
+    [onGetDownloadUrl]
+  );
   const previewType = (file) => {
+    if (!file || !file.name) return null;
     const extension = file.name.split(".").pop()?.toLowerCase();
     if (["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"].includes(extension)) return "image";
     if (extension === "pdf") return "pdf";
     if (["doc", "docx", "ppt", "pptx"].includes(extension)) return "office";
     return null;
   };
+
+  const imageFiles = matching.filter((f) => previewType(f) === "image");
+  const currentImageIndex = preview
+    ? imageFiles.findIndex((f) => f.path === preview.path)
+    : -1;
+
+  const navigateImage = useCallback(
+    async (direction) => {
+      if (!preview || imageFiles.length === 0) return;
+      const idx = imageFiles.findIndex((f) => f.path === preview.path);
+      if (idx === -1) return;
+
+      const nextIdx = (idx + direction + imageFiles.length) % imageFiles.length;
+      const nextFile = imageFiles[nextIdx];
+
+      if (nextFile.isLocked) {
+        setPinModal({
+          open: true,
+          mode: "verify-open",
+          target: nextFile,
+          type: "file",
+          title: `Locked File: "${nextFile.name}"`,
+          description: "This file is locked. Enter the 6-digit PIN to view it.",
+          actionLabel: "View Image",
+          onSuccessAction: (pin) => previewFile(nextFile, pin),
+        });
+      } else {
+        await previewFile(nextFile);
+      }
+    },
+    [preview, imageFiles, previewFile]
+  );
+
+  useEffect(() => {
+    if (!preview || previewType(preview) !== "image") return;
+    const handleKey = (e) => {
+      if (e.key === "ArrowRight") navigateImage(1);
+      else if (e.key === "ArrowLeft") navigateImage(-1);
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [preview, navigateImage]);
   const downloadSelected = async () => {
-    for (const [index, file] of selectedFilesForActions.entries()) {
-      window.setTimeout(async () => {
-        const url = await onGetDownloadUrl(file.path);
-        if (!url) return;
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = file.name;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-      }, index * 250);
+    if (selectedFilesForActions.length === 0) return;
+
+    // Single file: download directly via ticket (existing behaviour)
+    if (selectedFilesForActions.length === 1) {
+      const file = selectedFilesForActions[0];
+      const url = await onGetDownloadUrl(file.path);
+      if (!url) return;
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = file.name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      return;
+    }
+
+    // 2+ files: stream a ZIP archive from the backend
+    if (downloadingZip) return;
+    setDownloadingZip(true);
+    try {
+      await directoriesApi.downloadAsZip(
+        selectedFilesForActions.map((f) => f.path)
+      );
+    } catch (err) {
+      toast.add({
+        type: "error",
+        title: "Download failed",
+        description: err.message || "Failed to download files as ZIP.",
+      });
+    } finally {
+      setDownloadingZip(false);
     }
   };
+
+  if (!visible) return null;
+
   return (
     <section className="panel">
       <div className="section-heading">
@@ -747,78 +852,72 @@ export default function Directories({
         <>
           <div className="folder-grid">
             {folders.map((folder) => (
-              <Button
-                type="button"
-                className="folder-card"
-                key={folder.path}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  setFolderContextMenu({
-                    x: Math.min(event.clientX, window.innerWidth - 180),
-                    y: Math.min(event.clientY, window.innerHeight - 160),
-                    folder,
-                  });
-                }}
-                onClick={() => {
-                  setFolderContextMenu(null);
-                  handleOpenFolder(folder);
-                }}
-              >
-                <span className="folder-icon">📁</span>
-                <span className="folder-name">{folder.name}</span>
-                {folder.isLocked && (
-                  <span className="folder-lock-badge" title="Folder is locked with PIN">
-                    <Lock size={14} />
-                  </span>
-                )}
-              </Button>
+              <ContextMenu key={folder.path}>
+                <ContextMenuTrigger
+                  render={
+                    <button
+                      type="button"
+                      className="folder-card"
+                      onClick={() => handleOpenFolder(folder)}
+                    />
+                  }
+                >
+                  <span className="folder-icon">📁</span>
+                  <div className="flex flex-col min-w-0 flex-1">
+                    <span className="folder-name truncate">{folder.name}</span>
+                    {folder.uploader && (
+                      <span className="text-[11px] text-muted-foreground truncate" title={`Created by ${folder.uploader.name || folder.uploader.username}`}>
+                        {folder.uploader.name || folder.uploader.username}
+                      </span>
+                    )}
+                  </div>
+                  {folder.isLocked && (
+                    <span className="folder-lock-badge" title="Folder is locked with PIN">
+                      <Lock size={14} />
+                    </span>
+                  )}
+                </ContextMenuTrigger>
+                <ContextMenuContent className="w-48">
+                  <ContextMenuItem onClick={() => handleFolderLock(folder)}>
+                    {folder.isLocked ? (
+                      <>
+                        <Unlock size={14} />
+                        <span>Unlock folder</span>
+                      </>
+                    ) : (
+                      <>
+                        <Lock size={14} />
+                        <span>Lock folder</span>
+                      </>
+                    )}
+                  </ContextMenuItem>
+                  <ContextMenuItem onClick={() => handleOpenFolder(folder)}>
+                    <FolderInput size={14} />
+                    <span>Open folder</span>
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    onClick={() => handleDownloadFolderAsZip(folder)}
+                    disabled={downloadingFolderZip === folder.path}
+                  >
+                    <Download size={14} />
+                    <span>
+                      {downloadingFolderZip === folder.path ? "Zipping..." : "Download as ZIP"}
+                    </span>
+                  </ContextMenuItem>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem
+                    variant="destructive"
+                    onClick={() => {
+                      setDeleteTarget({ type: "folder", folder });
+                    }}
+                  >
+                    <Trash2 size={14} />
+                    <span>Delete folder</span>
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
             ))}
           </div>
-          {folderContextMenu && (
-              <div
-                ref={folderContextMenuRef}
-                className="folder-context-menu"
-                style={{ left: folderContextMenu.x, top: folderContextMenu.y }}
-                onContextMenu={(event) => event.preventDefault()}
-              >
-                <Button
-                  type="button"
-                  onClick={() => {
-                    handleFolderLock(folderContextMenu.folder);
-                  }}
-                >
-                  {folderContextMenu.folder.isLocked ? (
-                    <>
-                      <Unlock size={14} className="inline mr-1.5" /> Unlock folder
-                    </>
-                  ) : (
-                    <>
-                      <Lock size={14} className="inline mr-1.5" /> Lock folder
-                    </>
-                  )}
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => {
-                    const targetFolder = folderContextMenu.folder;
-                    setFolderContextMenu(null);
-                    handleOpenFolder(targetFolder);
-                  }}
-                >
-                  Open folder
-                </Button>
-                <Button
-                  type="button"
-                  className="delete-button"
-                  onClick={() => {
-                    setDeleteTarget({ type: "folder", folder: folderContextMenu.folder });
-                    setFolderContextMenu(null);
-                  }}
-                >
-                  Delete folder
-                </Button>
-              </div>
-          )}
           {(totalFiles > 0 || search || fileFormat) && (
             <div className="file-table-filters mt-4">
               <Input
@@ -871,8 +970,14 @@ export default function Directories({
                 type="button"
                 className="secondary-button"
                 onClick={downloadSelected}
+                disabled={downloadingZip}
               >
-                <Download size={16} /> Download selected
+                <Download size={16} />{" "}
+                {downloadingZip
+                  ? "Preparing ZIP…"
+                  : selectedFilesForActions.length >= 2
+                  ? `Download as ZIP (${selectedFilesForActions.length})`
+                  : "Download selected"}
               </Button>
               <Button
                 type="button"
@@ -1026,6 +1131,17 @@ export default function Directories({
                 onClick={() => {
                   const targetFile = fileActionMenu.file;
                   setFileActionMenu(null);
+                  setFileDetails(targetFile);
+                }}
+              >
+                <Info size={15} /> Details
+              </button>
+              <button
+                type="button"
+                className="file-dropdown-item"
+                onClick={() => {
+                  const targetFile = fileActionMenu.file;
+                  setFileActionMenu(null);
                   executeFileAction(targetFile, (pin) => openFile(targetFile, true, false, pin));
                 }}
               >
@@ -1123,7 +1239,14 @@ export default function Directories({
               labelledBy="view-note-title"
             >
               <div className="section-heading">
-                <h2 id="view-note-title">{textFile.name}</h2>
+                <div>
+                  <h2 id="view-note-title">{textFile.name}</h2>
+                  {textFile.uploader && (
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Created by {textFile.uploader.name || textFile.uploader.username}
+                    </p>
+                  )}
+                </div>
                 <Button
                   type="button"
                   className="modal-close-button"
@@ -1176,18 +1299,56 @@ export default function Directories({
               className="file-preview-modal"
               labelledBy="file-preview-title"
             >
-              <h2 id="file-preview-title">{preview.name}</h2>
-              <Button
-                type="button"
-                className="modal-close-button"
-                onClick={() => setPreview(null)}
-              >
-                ×
-              </Button>
+              <div className="flex items-center justify-between mb-2">
+                <div>
+                  <h2 id="file-preview-title" className="text-base font-semibold">{preview.name}</h2>
+                  {preview.uploader && (
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Uploaded by {preview.uploader.name || preview.uploader.username}
+                    </p>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  className="modal-close-button"
+                  onClick={() => setPreview(null)}
+                >
+                  ×
+                </Button>
+              </div>
               {isVideoFile(preview) ? (
                 <video className="video-preview" controls autoPlay src={preview.url} />
               ) : previewType(preview) === "image" ? (
-                <img className="file-image-preview" src={preview.url} alt={preview.name} />
+                <>
+                  <div className="image-preview-nav-wrapper">
+                    {imageFiles.length > 1 && (
+                      <Button
+                        type="button"
+                        className="image-preview-nav image-preview-nav--prev"
+                        aria-label="Previous image"
+                        onClick={() => navigateImage(-1)}
+                      >
+                        <ChevronLeft size={24} />
+                      </Button>
+                    )}
+                    <img className="file-image-preview" src={preview.url} alt={preview.name} />
+                    {imageFiles.length > 1 && (
+                      <Button
+                        type="button"
+                        className="image-preview-nav image-preview-nav--next"
+                        aria-label="Next image"
+                        onClick={() => navigateImage(1)}
+                      >
+                        <ChevronRight size={24} />
+                      </Button>
+                    )}
+                  </div>
+                  {imageFiles.length > 1 && (
+                    <p className="image-preview-counter">
+                      {currentImageIndex >= 0 ? currentImageIndex + 1 : 1} / {imageFiles.length}
+                    </p>
+                  )}
+                </>
               ) : previewType(preview) === "office" ? (
                 <iframe
                   className="file-document-preview"
@@ -1197,6 +1358,80 @@ export default function Directories({
               ) : (
                 <iframe className="file-document-preview" title={`Preview of ${preview.name}`} src={preview.url} />
               )}
+            </Modal>
+          )}
+          {fileDetails && (
+            <Modal
+              open={Boolean(fileDetails)}
+              onClose={() => setFileDetails(null)}
+              className="file-details-modal"
+              labelledBy="file-details-title"
+            >
+              <div className="section-heading">
+                <div className="flex items-center gap-2">
+                  <Info size={18} className="text-blue-600" />
+                  <h2 id="file-details-title" className="text-base font-semibold">
+                    File Details
+                  </h2>
+                </div>
+                <Button
+                  type="button"
+                  className="modal-close-button"
+                  onClick={() => setFileDetails(null)}
+                  aria-label="Close"
+                >
+                  ×
+                </Button>
+              </div>
+
+              <div className="file-details-grid">
+                <div className="file-details-row">
+                  <span className="file-details-label">File Name</span>
+                  <span className="file-details-value font-medium">{fileDetails.name}</span>
+                </div>
+                <div className="file-details-row">
+                  <span className="file-details-label">Type</span>
+                  <span className="file-details-value">{formatFileType(fileDetails)}</span>
+                </div>
+                <div className="file-details-row">
+                  <span className="file-details-label">Size</span>
+                  <span className="file-details-value">
+                    {formatFileSize(fileDetails.size)} ({fileDetails.size?.toLocaleString()} bytes)
+                  </span>
+                </div>
+                <div className="file-details-row">
+                  <span className="file-details-label">Location</span>
+                  <span className="file-details-value">{fileDetails.path}</span>
+                </div>
+                <div className="file-details-row">
+                  <span className="file-details-label">Uploaded Date</span>
+                  <span className="file-details-value">
+                    {fileDetails.updated_at ? new Date(fileDetails.updated_at).toLocaleString() : "—"}
+                  </span>
+                </div>
+                <div className="file-details-row">
+                  <span className="file-details-label">Uploaded By</span>
+                  <span className="file-details-value">
+                    {fileDetails.uploader ? (fileDetails.uploader.name || fileDetails.uploader.username) : "—"}
+                  </span>
+                </div>
+                <div className="file-details-row">
+                  <span className="file-details-label">Security</span>
+                  <span className="file-details-value">
+                    {fileDetails.isLocked ? "Locked with PIN" : "Unlocked"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="modal-actions">
+                <Button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => setFileDetails(null)}
+                >
+                  Close
+                </Button>
+              </div>
             </Modal>
           )}
         </>

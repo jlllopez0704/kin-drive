@@ -60,6 +60,11 @@ app.use(
 app.use(
     '/api/files',
     (req, res, next) => {
+        // Disable timeout completely for large file uploads and downloads
+        req.setTimeout(0);
+        res.setTimeout(0);
+        if (req.socket) req.socket.setTimeout(0);
+
         if ((req.method === 'GET' || req.method === 'HEAD') && req.path.startsWith('/download/')) return next();
         return basicAuth(req, res, next);
     },
@@ -71,7 +76,7 @@ const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`KinDrive API running at http://localhost:${PORT}`);
 });
 
-// Disable timeout (0 = infinite) for large file uploads (up to 5GB)
+// Disable timeouts (0 = infinite) to support uploading huge files without time limits
 server.timeout = 0;
 server.keepAliveTimeout = 120000;
 server.headersTimeout = 120000;

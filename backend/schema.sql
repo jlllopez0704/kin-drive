@@ -46,6 +46,17 @@ CREATE TABLE IF NOT EXISTS locks (
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
+CREATE TABLE IF NOT EXISTS file_ownership (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    path TEXT UNIQUE NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    type TEXT NOT NULL CHECK(type IN ('folder', 'file')),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
 CREATE INDEX IF NOT EXISTS refresh_tokens_user_id_idx ON refresh_tokens(user_id);
 CREATE INDEX IF NOT EXISTS download_tickets_expires_at_idx ON download_tickets(expires_at);
 CREATE INDEX IF NOT EXISTS locks_path_idx ON locks(path);
+CREATE INDEX IF NOT EXISTS file_ownership_user_id_idx ON file_ownership(user_id);
+CREATE INDEX IF NOT EXISTS file_ownership_path_idx ON file_ownership(path);

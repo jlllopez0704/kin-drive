@@ -93,25 +93,32 @@ router.get('/', requireGuest, (req, res) => {
     }
 
     try {
-        const entries = fs.readdirSync(moviesDir, { withFileTypes: true });
         const movies = [];
 
-        for (const entry of entries) {
-            if (!entry.isFile() || entry.name.startsWith('.')) continue;
-            const ext = path.extname(entry.name).toLowerCase();
-            if (!VIDEO_EXTENSIONS.has(ext)) continue;
-
-            const fullPath = path.join(moviesDir, entry.name);
-            const stats = fs.statSync(fullPath);
-
-            movies.push({
-                name: entry.name,
-                path: `Movies/${entry.name}`,
-                size: stats.size,
-                updated_at: stats.mtime.toISOString(),
-                type: ext.slice(1).toUpperCase(),
-            });
+        function scanDir(dir, prefix = 'Movies') {
+            const entries = fs.readdirSync(dir, { withFileTypes: true });
+            for (const entry of entries) {
+                if (entry.name.startsWith('.')) continue;
+                const fullPath = path.join(dir, entry.name);
+                const relPath = `${prefix}/${entry.name}`;
+                if (entry.isDirectory()) {
+                    scanDir(fullPath, relPath);
+                } else if (entry.isFile()) {
+                    const ext = path.extname(entry.name).toLowerCase();
+                    if (VIDEO_EXTENSIONS.has(ext)) {
+                        const stats = fs.statSync(fullPath);
+                        movies.push({
+                            name: entry.name,
+                            path: relPath,
+                            size: stats.size,
+                            updated_at: stats.mtime.toISOString(),
+                            type: ext.slice(1).toUpperCase(),
+                        });
+                    }
+                }
+            }
         }
+        scanDir(moviesDir);
 
         // Sort recent first
         movies.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
@@ -132,12 +139,13 @@ router.post('/ticket', requireGuest, (req, res) => {
     const movieName = path.posix.basename(moviePath);
     const extension = path.extname(movieName).toLowerCase();
 
-    if (!moviePath.startsWith('Movies/') || moviePath.slice('Movies/'.length).includes('/') || !VIDEO_EXTENSIONS.has(extension)) {
+    if (!moviePath.startsWith('Movies/') || !VIDEO_EXTENSIONS.has(extension)) {
         return res.status(404).json({ message: 'Movie not found.' });
     }
 
-    const fullPath = path.join(moviesDir, movieName);
-    if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+    const relSubPath = moviePath.slice('Movies/'.length);
+    const fullPath = path.resolve(moviesDir, relSubPath);
+    if (!fullPath.startsWith(moviesDir) || !fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
         return res.status(404).json({ message: 'Movie not found.' });
     }
 

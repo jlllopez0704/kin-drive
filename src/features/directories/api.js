@@ -99,4 +99,28 @@ export const directoriesApi = {
     link.remove();
     URL.revokeObjectURL(url);
   },
+  getShareInfo(path) {
+    return apiJson('/api/files/share-info?path=' + encodeURIComponent(path));
+  },
+  shareItem(path, type, shareWith, permission = 'view') {
+    return apiJson('/api/files/share', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, type, shareWith, permission }),
+    });
+  },
+  removeShare(path, options = {}) {
+    return apiJson('/api/files/share', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, ...options }),
+    });
+  },
+  getShared(folder = '', filter = 'all', search = '') {
+    const params = new URLSearchParams();
+    if (folder) params.set('folder', folder);
+    if (filter) params.set('filter', filter);
+    if (search) params.set('search', search);
+    return apiJson('/api/files/shared?' + params.toString());
+  },
 };

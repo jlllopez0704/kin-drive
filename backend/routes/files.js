@@ -167,6 +167,38 @@ function getUserOwnedPathSet(userId) {
     return new Set(rows.map((r) => r.path));
 }
 
+function getUserAccessiblePathSet(userId) {
+    const ownedRows = db.prepare('SELECT path FROM file_ownership WHERE user_id = ?').all(userId);
+    const sharedRows = db.prepare(`
+        SELECT path FROM file_shares
+        WHERE shared_with_user_id = ? OR shared_with_user_id IS NULL
+    `).all(userId);
+    const set = new Set(ownedRows.map((r) => r.path));
+    for (const r of sharedRows) {
+        set.add(r.path);
+    }
+    return set;
+}
+
+function isPathSharedWithUser(userId, relPath) {
+    if (!relPath) return false;
+    const segments = relPath.split('/');
+    const pathsToCheck = [];
+    let current = '';
+    for (const segment of segments) {
+        current = current ? `${current}/${segment}` : segment;
+        pathsToCheck.push(current);
+    }
+    const placeholders = pathsToCheck.map(() => '?').join(',');
+    const share = db.prepare(`
+        SELECT id FROM file_shares
+        WHERE path IN (${placeholders})
+          AND (shared_with_user_id = ? OR shared_with_user_id IS NULL)
+        LIMIT 1
+    `).get(...pathsToCheck, userId);
+    return Boolean(share);
+}
+
 function getOwnershipDetailsMap(paths) {
     if (!paths || paths.length === 0) return new Map();
     const placeholders = paths.map(() => '?').join(',');
@@ -204,7 +236,9 @@ function checkItemAccess(user, relPath, type = null) {
         params.push(type);
     }
     const record = db.prepare(query).get(...params);
-    return Boolean(record && record.user_id === user.id);
+    if (record && record.user_id === user.id) return true;
+
+    return isPathSharedWithUser(user.id, relPath);
 }
 
 // GET /api/files/browse?folder= - List files and folders at a storage path
@@ -215,7 +249,8 @@ router.get('/browse', (req, res) => {
         return res.status(404).json({ message: 'Folder not found.' });
     }
 
-    if (currentFolder && !checkItemAccess(req.user, currentFolder, 'folder')) {
+    const isMoviesArea = currentFolder === 'Movies' || currentFolder.startsWith('Movies/');
+    if (currentFolder && !isMoviesArea && !checkItemAccess(req.user, currentFolder, 'folder')) {
         return res.status(403).json({ message: 'You do not have permission to view this folder.' });
     }
 
@@ -224,7 +259,8 @@ router.get('/browse', (req, res) => {
         const lockedPaths = new Set(lockRows.map((r) => r.path));
 
         const isAdmin = isUserAdmin(req.user);
-        const ownedPaths = isAdmin ? null : getUserOwnedPathSet(req.user.id);
+        const accessiblePaths = isAdmin ? null : getUserAccessiblePathSet(req.user.id);
+        const isParentShared = !isAdmin && currentFolder && (isMoviesArea || isPathSharedWithUser(req.user.id, currentFolder));
 
         const entries = fs.readdirSync(directory, { withFileTypes: true });
         let matchingFiles = entries
@@ -245,9 +281,9 @@ router.get('/browse', (req, res) => {
                 };
             });
 
-        // Filter files by ownership if normal family member
-        if (!isAdmin) {
-            matchingFiles = matchingFiles.filter((file) => ownedPaths.has(file.path));
+        // Filter files by ownership or share if normal family member
+        if (!isAdmin && !isParentShared) {
+            matchingFiles = matchingFiles.filter((file) => accessiblePaths.has(file.path));
         }
 
         matchingFiles = matchingFiles
@@ -295,22 +331,27 @@ router.get('/browse', (req, res) => {
                 };
             });
 
-        // Filter folders by ownership if normal family member
-        if (!isAdmin) {
-            folders = folders.filter((folder) => ownedPaths.has(folder.path));
+        // Filter folders by ownership or share if normal family member
+        if (!isAdmin && !isParentShared) {
+            folders = folders.filter((folder) => accessiblePaths.has(folder.path));
         }
 
         folders.sort((a, b) => a.name.localeCompare(b.name));
 
-        // Attach uploader ownership details to files and folders
+        // Attach uploader ownership and share details to files and folders
         const allPathsToLookup = [...files.map((f) => f.path), ...folders.map((f) => f.path)];
         const ownershipMap = getOwnershipDetailsMap(allPathsToLookup);
 
+        const sharedRows = db.prepare('SELECT DISTINCT path FROM file_shares').all();
+        const sharedPathSet = new Set(sharedRows.map((r) => r.path));
+
         for (const file of files) {
             file.uploader = ownershipMap.get(file.path) || null;
+            file.isShared = sharedPathSet.has(file.path);
         }
         for (const folder of folders) {
             folder.uploader = ownershipMap.get(folder.path) || null;
+            folder.isShared = sharedPathSet.has(folder.path);
         }
 
         let storage = null;
@@ -396,7 +437,7 @@ router.get('/folders', (req, res) => {
         const lockedPaths = new Set(lockRows.map((r) => r.path));
 
         const isAdmin = isUserAdmin(req.user);
-        const ownedPaths = isAdmin ? null : getUserOwnedPathSet(req.user.id);
+        const accessiblePaths = isAdmin ? null : getUserAccessiblePathSet(req.user.id);
 
         function scanDirectories(dir, relativePath = '') {
             const entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -404,7 +445,7 @@ router.get('/folders', (req, res) => {
             for (const entry of entries) {
                 if (entry.isDirectory() && entry.name !== '.uploads') {
                     const folderPath = relativePath ? `${relativePath}/${entry.name}` : entry.name;
-                    if (isAdmin || ownedPaths.has(folderPath)) {
+                    if (isAdmin || accessiblePaths.has(folderPath) || isPathSharedWithUser(req.user.id, folderPath)) {
                         list.push({
                             name: entry.name,
                             path: folderPath,
@@ -427,6 +468,313 @@ router.get('/folders', (req, res) => {
     } catch (err) {
         res.status(500).json({ message: `Failed to read folders: ${err.message}` });
     }
+});
+
+// GET /api/files/shared - List shared files and folders for current user
+router.get('/shared', (req, res) => {
+    try {
+        const currentFolder = typeof req.query.folder === 'string' ? req.query.folder.trim() : '';
+        const search = typeof req.query.search === 'string' ? req.query.search.toLowerCase() : '';
+        const filter = typeof req.query.filter === 'string' ? req.query.filter : 'all'; // 'all', 'with_me', 'by_me'
+
+        const lockRows = db.prepare('SELECT path FROM locks').all();
+        const lockedPaths = new Set(lockRows.map((r) => r.path));
+
+        if (currentFolder) {
+            // User is browsing inside a shared folder
+            if (!checkItemAccess(req.user, currentFolder, 'folder')) {
+                return res.status(403).json({ message: 'Access denied to this shared folder.' });
+            }
+            const directory = resolveStorageDirectory(currentFolder);
+            if (!directory) return res.status(404).json({ message: 'Folder not found.' });
+
+            const entries = fs.readdirSync(directory, { withFileTypes: true });
+            const files = entries
+                .filter((e) => e.isFile())
+                .filter((e) => !search || e.name.toLowerCase().includes(search))
+                .map((e) => {
+                    const filePath = path.join(directory, e.name);
+                    const stats = fs.statSync(filePath);
+                    const relativePath = `${currentFolder}/${e.name}`;
+                    return {
+                        name: e.name,
+                        type: getFileType(e.name),
+                        path: relativePath,
+                        size: stats.size,
+                        updated_at: stats.mtime,
+                        url: `/api/files/item?path=${encodeURIComponent(relativePath)}`,
+                        isLocked: lockedPaths.has(relativePath)
+                    };
+                });
+
+            const folders = entries
+                .filter((e) => e.isDirectory() && e.name !== '.uploads')
+                .filter((e) => !search || e.name.toLowerCase().includes(search))
+                .map((e) => {
+                    const folderPath = `${currentFolder}/${e.name}`;
+                    return {
+                        name: e.name,
+                        path: folderPath,
+                        isLocked: lockedPaths.has(folderPath)
+                    };
+                });
+
+            const allPaths = [...files.map((f) => f.path), ...folders.map((f) => f.path)];
+            const ownershipMap = getOwnershipDetailsMap(allPaths);
+            for (const f of files) f.uploader = ownershipMap.get(f.path) || null;
+            for (const f of folders) f.uploader = ownershipMap.get(f.path) || null;
+
+            return res.json({
+                currentFolder,
+                folders,
+                files,
+                total: files.length + folders.length
+            });
+        }
+
+        // Root level of Shared section
+        let query = `
+            SELECT fs.id, fs.path, fs.type, fs.owner_id, fs.shared_with_user_id, fs.permission, fs.created_at,
+                   u.username AS owner_username, u.name AS owner_name,
+                   fm.first_name AS owner_first_name, fm.last_name AS owner_last_name
+            FROM file_shares fs
+            JOIN users u ON fs.owner_id = u.id
+            LEFT JOIN family_members fm ON fm.user_id = u.id
+        `;
+        const params = [];
+
+        if (filter === 'by_me') {
+            query += ' WHERE fs.owner_id = ?';
+            params.push(req.user.id);
+        } else if (filter === 'with_me') {
+            query += ' WHERE (fs.shared_with_user_id = ? OR fs.shared_with_user_id IS NULL) AND fs.owner_id != ?';
+            params.push(req.user.id, req.user.id);
+        } else {
+            // 'all'
+            if (!isUserAdmin(req.user)) {
+                query += ' WHERE (fs.shared_with_user_id = ? OR fs.shared_with_user_id IS NULL OR fs.owner_id = ?)';
+                params.push(req.user.id, req.user.id);
+            }
+        }
+
+        query += ' ORDER BY fs.created_at DESC';
+        const rows = db.prepare(query).all(...params);
+
+        // Group by distinct path
+        const pathMap = new Map();
+        for (const row of rows) {
+            if (!pathMap.has(row.path)) {
+                pathMap.set(row.path, {
+                    path: row.path,
+                    type: row.type,
+                    owner_id: row.owner_id,
+                    owner: {
+                        id: row.owner_id,
+                        username: row.owner_username,
+                        name: [row.owner_first_name, row.owner_last_name].filter(Boolean).join(' ').trim() || row.owner_name || row.owner_username
+                    },
+                    isOwnedByMe: row.owner_id === req.user.id,
+                    sharedWithAll: row.shared_with_user_id === null,
+                    shareCount: 1,
+                    shares: [row]
+                });
+            } else {
+                const existing = pathMap.get(row.path);
+                existing.shareCount += 1;
+                if (row.shared_with_user_id === null) existing.sharedWithAll = true;
+                existing.shares.push(row);
+            }
+        }
+
+        const folders = [];
+        const files = [];
+
+        for (const item of pathMap.values()) {
+            const itemName = path.basename(item.path);
+            if (search && !itemName.toLowerCase().includes(search)) continue;
+
+            if (item.type === 'folder') {
+                const resolved = resolveStorageDirectory(item.path);
+                if (!resolved) continue;
+                folders.push({
+                    name: itemName,
+                    path: item.path,
+                    isLocked: lockedPaths.has(item.path),
+                    uploader: item.owner,
+                    sharedBy: item.owner,
+                    isOwnedByMe: item.isOwnedByMe,
+                    sharedWithAll: item.sharedWithAll,
+                    shareCount: item.shareCount
+                });
+            } else {
+                const resolved = resolveStorageFile(item.path);
+                if (!resolved) continue;
+                const stats = fs.statSync(resolved);
+                files.push({
+                    name: itemName,
+                    type: getFileType(itemName),
+                    path: item.path,
+                    size: stats.size,
+                    updated_at: stats.mtime,
+                    url: `/api/files/item?path=${encodeURIComponent(item.path)}`,
+                    isLocked: lockedPaths.has(item.path),
+                    uploader: item.owner,
+                    sharedBy: item.owner,
+                    isOwnedByMe: item.isOwnedByMe,
+                    sharedWithAll: item.sharedWithAll,
+                    shareCount: item.shareCount
+                });
+            }
+        }
+
+        folders.sort((a, b) => a.name.localeCompare(b.name));
+        files.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+
+        res.json({
+            currentFolder: '',
+            folders,
+            files,
+            total: folders.length + files.length
+        });
+    } catch (err) {
+        res.status(500).json({ message: `Failed to load shared items: ${err.message}` });
+    }
+});
+
+// GET /api/files/share-info?path= - Get share status of a file or folder
+router.get('/share-info', (req, res) => {
+    const relPath = typeof req.query.path === 'string' ? req.query.path.trim() : '';
+    if (!relPath) return res.status(400).json({ message: 'Path is required.' });
+
+    const ownerRecord = db.prepare(`
+        SELECT fo.user_id, u.username, u.name, fm.first_name, fm.last_name
+        FROM file_ownership fo
+        JOIN users u ON fo.user_id = u.id
+        LEFT JOIN family_members fm ON fm.user_id = u.id
+        WHERE fo.path = ?
+    `).get(relPath);
+
+    const isOwner = Boolean(
+        isUserAdmin(req.user) ||
+        (ownerRecord && ownerRecord.user_id === req.user.id) ||
+        (!ownerRecord && isUserAdmin(req.user))
+    );
+
+    const ownerName = ownerRecord
+        ? [ownerRecord.first_name, ownerRecord.last_name].filter(Boolean).join(' ').trim() || ownerRecord.name || ownerRecord.username
+        : 'Family Admin';
+
+    // Get all shares for this item
+    const shareRows = db.prepare(`
+        SELECT fs.id, fs.path, fs.type, fs.shared_with_user_id, fs.permission, fs.created_at,
+               u.username, u.name, u.role,
+               fm.first_name, fm.last_name
+        FROM file_shares fs
+        LEFT JOIN users u ON fs.shared_with_user_id = u.id
+        LEFT JOIN family_members fm ON fm.user_id = u.id
+        WHERE fs.path = ?
+    `).all(relPath);
+
+    const sharedWithAll = shareRows.some((s) => s.shared_with_user_id === null);
+    const shares = shareRows
+        .filter((s) => s.shared_with_user_id !== null)
+        .map((s) => ({
+            id: s.id,
+            userId: s.shared_with_user_id,
+            username: s.username,
+            name: [s.first_name, s.last_name].filter(Boolean).join(' ').trim() || s.name || s.username,
+            role: s.role,
+            permission: s.permission,
+            created_at: s.created_at
+        }));
+
+    res.json({
+        path: relPath,
+        isOwner,
+        owner: ownerRecord ? { id: ownerRecord.user_id, username: ownerRecord.username, name: ownerName } : { id: 1, username: 'admin', name: 'Administrator' },
+        sharedWithAll,
+        shares
+    });
+});
+
+// POST /api/files/share - Share file or folder
+router.post('/share', (req, res) => {
+    const { path: relPath, type, shareWith, permission = 'view' } = req.body;
+    if (!relPath || typeof relPath !== 'string') {
+        return res.status(400).json({ message: 'Path is required.' });
+    }
+    const itemType = type === 'folder' ? 'folder' : 'file';
+
+    const ownerRecord = db.prepare('SELECT user_id FROM file_ownership WHERE path = ?').get(relPath);
+    const isOwner = isUserAdmin(req.user) || (ownerRecord && ownerRecord.user_id === req.user.id) || !ownerRecord;
+    if (!isOwner) {
+        return res.status(403).json({ message: 'Only the owner or an administrator can share this item.' });
+    }
+
+    const ownerId = ownerRecord ? ownerRecord.user_id : req.user.id;
+
+    if (shareWith === 'all') {
+        const existing = db.prepare('SELECT id FROM file_shares WHERE path = ? AND shared_with_user_id IS NULL').get(relPath);
+        if (!existing) {
+            db.prepare(`
+                INSERT INTO file_shares (path, type, owner_id, shared_with_user_id, permission)
+                VALUES (?, ?, ?, NULL, ?)
+            `).run(relPath, itemType, ownerId, permission);
+        }
+        return res.json({ message: 'Item shared with all family members.' });
+    }
+
+    const targetUserId = Number(shareWith);
+    if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0) {
+        return res.status(400).json({ message: 'Valid target user ID is required.' });
+    }
+    if (targetUserId === req.user.id) {
+        return res.status(400).json({ message: 'You cannot share an item with yourself.' });
+    }
+
+    const targetUser = db.prepare('SELECT id, username FROM users WHERE id = ?').get(targetUserId);
+    if (!targetUser) {
+        return res.status(404).json({ message: 'Target user not found.' });
+    }
+
+    const existing = db.prepare('SELECT id FROM file_shares WHERE path = ? AND shared_with_user_id = ?').get(relPath, targetUserId);
+    if (existing) {
+        db.prepare('UPDATE file_shares SET permission = ? WHERE id = ?').run(permission, existing.id);
+    } else {
+        db.prepare(`
+            INSERT INTO file_shares (path, type, owner_id, shared_with_user_id, permission)
+            VALUES (?, ?, ?, ?, ?)
+        `).run(relPath, itemType, ownerId, targetUserId, permission);
+    }
+
+    res.json({ message: `Successfully shared with ${targetUser.username}.` });
+});
+
+// DELETE /api/files/share - Remove share
+router.delete('/share', (req, res) => {
+    const relPath = typeof req.query.path === 'string' ? req.query.path : req.body?.path;
+    const shareId = req.query.shareId ? Number(req.query.shareId) : req.body?.shareId ? Number(req.body?.shareId) : null;
+    const shareWith = req.query.shareWith !== undefined ? req.query.shareWith : req.body?.shareWith;
+
+    if (!relPath) return res.status(400).json({ message: 'Path is required.' });
+
+    const ownerRecord = db.prepare('SELECT user_id FROM file_ownership WHERE path = ?').get(relPath);
+    const isOwner = isUserAdmin(req.user) || (ownerRecord && ownerRecord.user_id === req.user.id) || !ownerRecord;
+    if (!isOwner) {
+        return res.status(403).json({ message: 'Only the owner or an administrator can modify sharing settings.' });
+    }
+
+    if (shareId) {
+        db.prepare('DELETE FROM file_shares WHERE id = ? AND path = ?').run(shareId, relPath);
+    } else if (shareWith === 'all') {
+        db.prepare('DELETE FROM file_shares WHERE path = ? AND shared_with_user_id IS NULL').run(relPath);
+    } else if (shareWith !== undefined && Number.isSafeInteger(Number(shareWith))) {
+        db.prepare('DELETE FROM file_shares WHERE path = ? AND shared_with_user_id = ?').run(relPath, Number(shareWith));
+    } else {
+        db.prepare('DELETE FROM file_shares WHERE path = ?').run(relPath);
+    }
+
+    res.json({ message: 'Share removed successfully.' });
 });
 
 // POST /api/files/folders - Create a folder inside the selected storage folder
@@ -515,6 +863,13 @@ router.patch('/folders', (req, res) => {
                 const updatedPath = newPrefix + co.path.slice(oldPrefix.length);
                 db.prepare('UPDATE file_ownership SET path = ? WHERE id = ?').run(updatedPath, co.id);
             }
+
+            db.prepare('UPDATE file_shares SET path = ? WHERE path = ?').run(newFolderPath, folder);
+            const childShares = db.prepare('SELECT id, path FROM file_shares WHERE path LIKE ?').all(`${oldPrefix}%`);
+            for (const cs of childShares) {
+                const updatedPath = newPrefix + cs.path.slice(oldPrefix.length);
+                db.prepare('UPDATE file_shares SET path = ? WHERE id = ?').run(updatedPath, cs.id);
+            }
         } catch {
             // ignore lock migration errors
         }
@@ -529,6 +884,9 @@ router.patch('/folders', (req, res) => {
 // DELETE /api/files/folders?path= - Delete a folder and its contents
 router.delete('/folders', (req, res) => {
     const folder = typeof req.query.path === 'string' ? req.query.path : '';
+    if (folder === 'Movies') {
+        return res.status(400).json({ message: 'The Movies folder cannot be deleted.' });
+    }
     const directory = resolveStorageDirectory(folder);
     if (!directory || !folder) return res.status(400).json({ message: 'Invalid folder path.' });
 
@@ -541,6 +899,7 @@ router.delete('/folders', (req, res) => {
         try {
             db.prepare('DELETE FROM locks WHERE path = ? OR path LIKE ?').run(folder, `${folder}/%`);
             db.prepare('DELETE FROM file_ownership WHERE path = ? OR path LIKE ?').run(folder, `${folder}/%`);
+            db.prepare('DELETE FROM file_shares WHERE path = ? OR path LIKE ?').run(folder, `${folder}/%`);
         } catch {
             // ignore
         }
@@ -816,7 +1175,8 @@ router.post('/download-ticket', (req, res) => {
     const filePath = typeof req.body.path === 'string' ? req.body.path : '';
     if (!resolveStorageFile(filePath)) return res.status(404).json({ message: 'File not found.' });
 
-    if (!checkItemAccess(req.user, filePath, 'file')) {
+    const isMoviesArea = filePath.startsWith('Movies/');
+    if (!isMoviesArea && !checkItemAccess(req.user, filePath, 'file')) {
         return res.status(403).json({ message: 'You do not have permission to access this file.' });
     }
 
@@ -843,7 +1203,7 @@ router.post('/guest-movie-ticket', (req, res) => {
     const movieName = path.posix.basename(moviePath);
     const extension = path.extname(movieName).toLowerCase();
 
-    if (!moviePath.startsWith('Movies/') || moviePath.slice('Movies/'.length).includes('/') || !VIDEO_EXTENSIONS.has(extension)) {
+    if (!moviePath.startsWith('Movies/') || !VIDEO_EXTENSIONS.has(extension)) {
         return res.status(404).json({ message: 'Movie not found.' });
     }
     if (typeof pin !== 'string' || !/^\d{6}$/.test(pin)) {
@@ -851,7 +1211,7 @@ router.post('/guest-movie-ticket', (req, res) => {
     }
 
     const filePath = resolveStorageFile(moviePath);
-    if (!filePath || path.dirname(filePath) !== moviesDir || path.extname(filePath).toLowerCase() !== extension) {
+    if (!filePath || (!filePath.startsWith(`${moviesDir}${path.sep}`) && filePath !== moviesDir) || path.extname(filePath).toLowerCase() !== extension) {
         return res.status(404).json({ message: 'Movie not found.' });
     }
     const lock = db.prepare('SELECT pin_hash FROM locks WHERE path = ? AND type = ?').get(moviePath, 'file');
@@ -952,6 +1312,7 @@ router.delete('/item', (req, res) => {
         try {
             db.prepare('DELETE FROM locks WHERE path = ?').run(req.query.path);
             db.prepare('DELETE FROM file_ownership WHERE path = ?').run(req.query.path);
+            db.prepare('DELETE FROM file_shares WHERE path = ?').run(req.query.path);
         } catch {
             // ignore
         }
@@ -1025,6 +1386,7 @@ router.post('/move', (req, res) => {
             try {
                 db.prepare('UPDATE locks SET path = ? WHERE path = ?').run(newRelPath, relPath);
                 db.prepare('UPDATE file_ownership SET path = ? WHERE path = ?').run(newRelPath, relPath);
+                db.prepare('UPDATE file_shares SET path = ? WHERE path = ?').run(newRelPath, relPath);
             } catch {
                 // ignore
             }
@@ -1084,6 +1446,7 @@ router.delete('/:filename', (req, res) => {
         try {
             db.prepare('DELETE FROM locks WHERE path = ?').run(fileInfo.safeName);
             db.prepare('DELETE FROM file_ownership WHERE path = ?').run(fileInfo.safeName);
+            db.prepare('DELETE FROM file_shares WHERE path = ?').run(fileInfo.safeName);
         } catch {
             // ignore
         }

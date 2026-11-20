@@ -64,16 +64,11 @@ export function AppHeader({
           <div className="brand-text">
             <div className="brand-badge-row">
               <span className="brand-tag">FAMILY SPACE</span>
-              {isHead ? (
-                <span className="role-chip head-chip">👑 Family Head</span>
-              ) : (
-                <span className="role-chip member-chip">👤 Family Member</span>
-              )}
+
             </div>
             <h1 className="brand-title">
               KinDrive
             </h1>
-            <p className="brand-tagline">Your family hub & secure shared vault</p>
           </div>
         </div>
       </div>
@@ -112,7 +107,14 @@ export function AppHeader({
             <span className="user-display-name">
               {displayName}
             </span>
-            <span className="user-handle">@{currentUser?.username}</span>
+            <span className="user-handle">
+              @{currentUser?.username}
+              {isHead ? (
+                <span className="role-chip head-chip ml-2">👑 Family Head</span>
+              ) : (
+                <span className="role-chip member-chip ml-2">👤 Family Member</span>
+              )}
+            </span>
           </div>
         </div>
       </div>

@@ -1,10 +1,9 @@
-import { Search, Plus, Film } from 'lucide-react';
+import { Search, Film, Folder, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { useMovies } from './useMovies';
 import { MovieCard } from './MovieCard';
 import { MoviePlayerModal } from './MoviePlayerModal';
-import { MovieUploadModal } from './MovieUploadModal';
 import './movies.css';
 
 export default function Movies({
@@ -13,16 +12,15 @@ export default function Movies({
   onCountChange = null,
 }) {
   const {
+    currentFolder,
+    folders,
     movies,
     loading,
     error,
     search,
     handleSearchChange,
-    uploadModalOpen,
-    setUploadModalOpen,
-    uploading,
-    uploadProgress,
-    handleUpload,
+    handleOpenFolder,
+    handleNavigateFolder,
     activePlayerMovie,
     setActivePlayerMovie,
     deleteTarget,
@@ -30,16 +28,61 @@ export default function Movies({
     deleting,
     handleConfirmDelete,
     handlePlay,
-  } = useMovies({ onCountChange });
+  } = useMovies({ onCountChange, visible });
 
   if (!visible) return null;
 
-  const canDelete = currentUser?.role === 'administrator' || true;
+  const isAdmin = currentUser?.role === 'administrator';
+  const canDeleteFolder = (folder) =>
+    isAdmin || (currentUser && folder.uploader?.id === currentUser.id);
+  const canDeleteMovie = (movie) =>
+    isAdmin || (currentUser && movie.uploader?.id === currentUser.id);
 
   return (
     <section className="movies-feature" aria-label="Movies Collection">
       <div className="movies-header">
-       
+        <nav className="movies-breadcrumbs" aria-label="Movies folder navigation">
+          {currentFolder === 'Movies' ? (
+            <span className="movies-breadcrumb-current">
+              <Film size={16} className="text-blue-500" />
+              Movies
+            </span>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="movies-breadcrumb-link"
+                onClick={() => handleNavigateFolder('Movies')}
+              >
+                <Film size={15} />
+                Movies
+              </button>
+              {currentFolder
+                .slice('Movies/'.length)
+                .split('/')
+                .map((segment, idx, arr) => {
+                  const subPath = 'Movies/' + arr.slice(0, idx + 1).join('/');
+                  const isCurrent = idx === arr.length - 1;
+                  return (
+                    <span key={subPath} className="movies-breadcrumb-item">
+                      <span className="movies-breadcrumb-separator">/</span>
+                      {isCurrent ? (
+                        <span className="movies-breadcrumb-current">{segment}</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="movies-breadcrumb-link"
+                          onClick={() => handleNavigateFolder(subPath)}
+                        >
+                          {segment}
+                        </button>
+                      )}
+                    </span>
+                  );
+                })}
+            </>
+          )}
+        </nav>
 
         <div className="movies-actions-bar">
           <div className="movies-search-box">
@@ -53,15 +96,6 @@ export default function Movies({
               aria-label="Search movies"
             />
           </div>
-
-          <button
-            type="button"
-            className="movies-upload-trigger-btn"
-            onClick={() => setUploadModalOpen(true)}
-          >
-            <Plus size={16} />
-            Upload Movie
-          </button>
         </div>
       </div>
 
@@ -71,37 +105,101 @@ export default function Movies({
         <div className="text-center py-12 text-slate-500">
           Loading movies…
         </div>
-      ) : movies.length === 0 ? (
+      ) : folders.length === 0 && movies.length === 0 ? (
         <div className="movies-empty">
           <div className="movies-empty-icon">🍿</div>
-          <h3>{search ? 'No matching movies found' : 'No movies yet'}</h3>
+          <h3>{search ? 'No matching movies or folders found' : 'No movies or folders yet'}</h3>
           <p>
             {search
-              ? `No movies matched your search query "${search}". Try searching for another title.`
-              : 'Your dedicated Movies vault is empty. Upload your first family video or favorite movie to watch anytime!'}
+              ? `No items matched your search query "${search}". Try searching for another title.`
+              : currentFolder === 'Movies'
+                ? 'Your dedicated Movies vault is empty. You can add folders or upload movies in Storage under the Movies folder.'
+                : 'This folder is empty. Upload movies or add folders via the Storage section.'}
           </p>
-          {!search && (
-            <Button
-              type="button"
-              onClick={() => setUploadModalOpen(true)}
-            >
-              <Film size={16} className="mr-1.5" />
-              Upload Movie
-            </Button>
-          )}
         </div>
       ) : (
-        <div className="movies-grid">
-          {movies.map((movie) => (
-            <MovieCard
-              key={movie.path || movie.name}
-              movie={movie}
-              onPlay={handlePlay}
-              onDelete={(m) => setDeleteTarget(m)}
-              canDelete={canDelete}
-            />
-          ))}
-        </div>
+        <>
+          {folders.length > 0 && (
+            <div className="movies-folders-section">
+              <h3 className="movies-section-title">
+                <Folder size={17} className="text-amber-500" />
+                Folders ({folders.length})
+              </h3>
+              <div className="movies-folder-grid">
+                {folders.map((folder) => (
+                  <div
+                    key={folder.path}
+                    className="movies-folder-card"
+                    onClick={() => handleOpenFolder(folder)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleOpenFolder(folder);
+                      }
+                    }}
+                    aria-label={`Open folder ${folder.name}`}
+                  >
+                    <div className="movies-folder-card-main">
+                      <span className="movies-folder-icon">📁</span>
+                      <div className="movies-folder-details">
+                        <span className="movies-folder-name" title={folder.name}>
+                          {folder.name}
+                        </span>
+                        {folder.uploader && (
+                          <span className="movies-folder-meta">
+                            {folder.uploader.name || folder.uploader.username}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {canDeleteFolder(folder) && (
+                      <button
+                        type="button"
+                        className="movies-folder-delete-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteTarget({ ...folder, type: 'folder' });
+                        }}
+                        title={`Delete folder ${folder.name}`}
+                        aria-label={`Delete folder ${folder.name}`}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {movies.length > 0 ? (
+            <div className="movies-files-section">
+              {folders.length > 0 && (
+                <h3 className="movies-section-title">
+                  <Film size={17} className="text-blue-500" />
+                  Movies ({movies.length})
+                </h3>
+              )}
+              <div className="movies-grid">
+                {movies.map((movie) => (
+                  <MovieCard
+                    key={movie.path || movie.name}
+                    movie={movie}
+                    onPlay={handlePlay}
+                    onDelete={(m) => setDeleteTarget(m)}
+                    canDelete={canDeleteMovie(movie)}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : folders.length > 0 ? (
+            <div className="movies-no-direct-files">
+              No movie files directly in this folder.
+            </div>
+          ) : null}
+        </>
       )}
 
       {/* Delete Confirmation Modal */}
@@ -110,12 +208,15 @@ export default function Movies({
           open={Boolean(deleteTarget)}
           onClose={() => setDeleteTarget(null)}
           className="delete-confirmation-modal"
-          labelledBy="delete-movie-title"
+          labelledBy="delete-item-title"
         >
-          <h2 id="delete-movie-title">Delete movie?</h2>
+          <h2 id="delete-item-title">
+            Delete {deleteTarget.type === 'folder' ? 'folder' : 'movie'}?
+          </h2>
           <p>
             Are you sure you want to permanently delete{' '}
-            <strong>“{deleteTarget.name}”</strong> from your Movies vault?
+            <strong>“{deleteTarget.name}”</strong>
+            {deleteTarget.type === 'folder' ? ' and all its contents' : ''} from your Movies vault?
           </p>
           <div className="modal-actions">
             <Button
@@ -142,15 +243,6 @@ export default function Movies({
       <MoviePlayerModal
         movie={activePlayerMovie}
         onClose={() => setActivePlayerMovie(null)}
-      />
-
-      {/* Upload Movie Modal */}
-      <MovieUploadModal
-        open={uploadModalOpen}
-        onClose={() => setUploadModalOpen(false)}
-        onUpload={handleUpload}
-        uploading={uploading}
-        uploadProgress={uploadProgress}
       />
     </section>
   );

@@ -2,15 +2,13 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { moviesApi } from './api';
 import { isVideoFilename } from './utils';
 
-export function useMovies({ onCountChange } = {}) {
+export function useMovies({ onCountChange, visible = true } = {}) {
+  const [currentFolder, setCurrentFolder] = useState('Movies');
+  const [folders, setFolders] = useState([]);
   const [movies, setMovies] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
-
-  const [uploadModalOpen, setUploadModalOpen] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(null);
 
   const [activePlayerMovie, setActivePlayerMovie] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -18,16 +16,23 @@ export function useMovies({ onCountChange } = {}) {
 
   const searchTimerRef = useRef(null);
 
-  const loadMovies = useCallback(async (searchQuery = search) => {
+  const loadMovies = useCallback(async (targetFolder = currentFolder, searchQuery = search) => {
     setLoading(true);
     setError('');
     try {
-      const data = await moviesApi.browse(searchQuery);
+      const data = await moviesApi.browse({
+        folder: targetFolder,
+        search: searchQuery,
+      });
       const fileList = Array.isArray(data.files) ? data.files : [];
+      const folderList = Array.isArray(data.folders) ? data.folders : [];
+
       // Filter video files
       const videoList = fileList.filter((f) => isVideoFilename(f.name));
       setMovies(videoList);
-      if (onCountChange) {
+      setFolders(folderList);
+
+      if (onCountChange && targetFolder === 'Movies') {
         onCountChange(videoList.length);
       }
     } catch (err) {
@@ -35,14 +40,23 @@ export function useMovies({ onCountChange } = {}) {
     } finally {
       setLoading(false);
     }
-  }, [search, onCountChange]);
+  }, [currentFolder, search, onCountChange]);
 
   useEffect(() => {
+    let isMounted = true;
+    if (!visible) return;
+
     const timer = setTimeout(() => {
-      loadMovies();
+      if (isMounted) {
+        loadMovies(currentFolder, search);
+      }
     }, 0);
-    return () => clearTimeout(timer);
-  }, [loadMovies]);
+
+    return () => {
+      isMounted = false;
+      clearTimeout(timer);
+    };
+  }, [visible, currentFolder, search, loadMovies]);
 
   const handleSearchChange = (val) => {
     setSearch(val);
@@ -50,8 +64,24 @@ export function useMovies({ onCountChange } = {}) {
       clearTimeout(searchTimerRef.current);
     }
     searchTimerRef.current = setTimeout(() => {
-      loadMovies(val);
+      loadMovies(currentFolder, val);
     }, 300);
+  };
+
+  const handleOpenFolder = (folder) => {
+    if (!folder?.path) return;
+    setCurrentFolder(folder.path);
+    setSearch('');
+    loadMovies(folder.path, '');
+  };
+
+  const handleNavigateFolder = (folderPath) => {
+    const validPath = folderPath && (folderPath === 'Movies' || folderPath.startsWith('Movies/'))
+      ? folderPath
+      : 'Movies';
+    setCurrentFolder(validPath);
+    setSearch('');
+    loadMovies(validPath, '');
   };
 
   const handlePlay = async (movie) => {
@@ -66,40 +96,28 @@ export function useMovies({ onCountChange } = {}) {
     }
   };
 
-  const handleUpload = async (file) => {
-    if (!file) return;
-    setUploading(true);
-    setUploadProgress({ percentage: 0, loaded: 0, total: file.size, speed: 0 });
-    try {
-      await moviesApi.uploadMovie({
-        file,
-        onProgress: (p) => setUploadProgress(p),
-      });
-      setUploadModalOpen(false);
-      await loadMovies();
-    } catch (err) {
-      setError(err.message || 'Upload failed.');
-    } finally {
-      setUploading(false);
-      setUploadProgress(null);
-    }
-  };
-
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await moviesApi.deleteMovie(deleteTarget.path);
+      if (deleteTarget.type === 'folder') {
+        await moviesApi.deleteFolder(deleteTarget.path);
+      } else {
+        await moviesApi.deleteMovie(deleteTarget.path);
+      }
       setDeleteTarget(null);
-      await loadMovies();
+      await loadMovies(currentFolder, search);
     } catch (err) {
-      setError(err.message || 'Failed to delete movie.');
+      setError(err.message || 'Failed to delete item.');
     } finally {
       setDeleting(false);
     }
   };
 
   return {
+    currentFolder,
+    setCurrentFolder,
+    folders,
     movies,
     loading,
     error,
@@ -107,11 +125,8 @@ export function useMovies({ onCountChange } = {}) {
     search,
     handleSearchChange,
     loadMovies,
-    uploadModalOpen,
-    setUploadModalOpen,
-    uploading,
-    uploadProgress,
-    handleUpload,
+    handleOpenFolder,
+    handleNavigateFolder,
     activePlayerMovie,
     setActivePlayerMovie,
     deleteTarget,

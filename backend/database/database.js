@@ -78,6 +78,21 @@ db.exec(`
     );
     CREATE INDEX IF NOT EXISTS file_ownership_user_id_idx ON file_ownership(user_id);
     CREATE INDEX IF NOT EXISTS file_ownership_path_idx ON file_ownership(path);
+
+    CREATE TABLE IF NOT EXISTS file_shares (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        path TEXT NOT NULL,
+        type TEXT NOT NULL CHECK(type IN ('folder', 'file')),
+        owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        shared_with_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        permission TEXT NOT NULL DEFAULT 'view',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS file_shares_path_idx ON file_shares(path);
+    CREATE INDEX IF NOT EXISTS file_shares_user_idx ON file_shares(shared_with_user_id);
+    CREATE INDEX IF NOT EXISTS file_shares_owner_idx ON file_shares(owner_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS file_shares_user_unique_idx ON file_shares(path, shared_with_user_id) WHERE shared_with_user_id IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS file_shares_all_unique_idx ON file_shares(path) WHERE shared_with_user_id IS NULL;
 `);
 
 // Backfill unowned storage files and folders to the first administrator

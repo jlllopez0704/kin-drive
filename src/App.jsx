@@ -6,6 +6,7 @@ import { Toaster, toast } from "@/components/ui/toast"
 import Families from './features/families/Families'
 import AddFamilyMember from './features/families/AddFamilyMember'
 import Directories from './features/directories/Directories'
+import Shared from './features/shared/Shared'
 import Movies from './features/movies/Movies'
 import Settings from './features/settings/Settings'
 import './App.css'
@@ -52,7 +53,6 @@ function MainApp() {
   const { members, setMembers, form, setForm, loading, setLoading, saving, setSaving,
     accountMember, setAccountMember, accountEditable, setAccountEditable, accountSaving, setAccountSaving } = useFamiliesState()
   const [error, setError] = useState('')
-  const [uploadFeedback, setUploadFeedback] = useState(null)
 
   const { users, setUsers, setUsersLoading, userSuccessMessage, setUserSuccessMessage } = useUsersState()
   const { files, setFiles, folders, setFolders, currentFolder, setCurrentFolder,
@@ -67,6 +67,7 @@ function MainApp() {
 
   const [activeTab, setActiveTab] = useState('home')
   const [moviesCount, setMoviesCount] = useState(0)
+  const [sharedCount, setSharedCount] = useState(0)
 
   const [theme, setTheme] = useState(() => localStorage.getItem('kindrive_theme') || 'system')
   const [customBackground, setCustomBackground] = useState(() => localStorage.getItem('kindrive_custom_background') || null)
@@ -271,7 +272,6 @@ function MainApp() {
       await ensureAccessToken()
     } catch (err) {
       toast.add({ type: 'error', title: 'Upload failed', description: err.message || 'Your session expired. Sign in again to upload files.' })
-      setUploadFeedback(null)
       return
     }
 
@@ -407,6 +407,7 @@ function MainApp() {
       if (currentUser?.role === 'administrator') loadMembers()
       loadFiles()
       loadUsers()
+      directoriesApi.getShared().then((d) => setSharedCount(d.total || 0)).catch(() => {})
     }, 0)
     return () => window.clearTimeout(timer)
     // These loaders intentionally run only when the authenticated user changes.
@@ -640,6 +641,7 @@ function MainApp() {
     ] : []),
     { id: 'movies', label: 'Movies', icon: '🎬', count: moviesCount },
     { id: 'storage', label: 'Storage', icon: '📁', count: filePagination.total },
+    { id: 'shared', label: 'Shared', icon: '👥', count: sharedCount },
     { id: 'settings', label: 'Settings', icon: '⚙️' },
   ]
 
@@ -689,6 +691,12 @@ function MainApp() {
         currentUser={currentUser}
         onCountChange={setMoviesCount}
       />
+      <Shared
+        visible={activeTab === 'all' || activeTab === 'shared'}
+        currentUser={currentUser}
+        onCountChange={setSharedCount}
+        onGetDownloadUrl={getDownloadUrl}
+      />
       <Directories
         key={currentFolder}
         visible={activeTab === 'all' || activeTab === 'storage'} files={files} folders={folders}
@@ -715,6 +723,7 @@ function MainApp() {
         onDeleteFolder={handleFolderDelete} onDeleteFile={handleFileDelete} formatFileSize={formatFileSize}
         formatFileType={formatFileType} isVideoFile={isVideoFile}
         storageInfo={storageInfo}
+        currentUser={currentUser}
       />
       <Settings
         visible={activeTab === 'all' || activeTab === 'settings'}

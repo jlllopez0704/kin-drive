@@ -12,6 +12,7 @@ import {
   MoreVertical,
   Play,
   RefreshCw,
+  Share2,
   Trash2,
   Unlock,
   Upload,
@@ -23,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { PinModal } from "@/components/ui/PinModal";
+import { ShareModal } from "@/components/ui/ShareModal";
 import { FeedbackPrompt } from "@/components/ui/FeedbackPrompt";
 import { directoriesApi } from "./api";
 import { toast } from "@/components/ui/toast";
@@ -99,6 +101,7 @@ export default function Directories({
   formatFileType,
   isVideoFile,
   storageInfo,
+  currentUser,
 }) {
   const [internalStorageInfo, setInternalStorageInfo] = useState(null);
   const activeStorageInfo = storageInfo || internalStorageInfo;
@@ -127,6 +130,7 @@ export default function Directories({
   const [downloadingFolderZip, setDownloadingFolderZip] = useState(null);
   const [fileActionMenu, setFileActionMenu] = useState(null);
   const fileActionMenuRef = useRef(null);
+  const [shareItemTarget, setShareItemTarget] = useState(null);
   const [noteTargetFolder, setNoteTargetFolder] = useState("");
   const [preview, setPreview] = useState(null);
   const [selectedFilesByPath, setSelectedFilesByPath] = useState({});
@@ -871,6 +875,11 @@ export default function Directories({
                       </span>
                     )}
                   </div>
+                  {folder.isShared && (
+                    <span className="folder-share-badge text-blue-500 mr-1" title="Shared folder">
+                      <Share2 size={13} />
+                    </span>
+                  )}
                   {folder.isLocked && (
                     <span className="folder-lock-badge" title="Folder is locked with PIN">
                       <Lock size={14} />
@@ -878,6 +887,18 @@ export default function Directories({
                   )}
                 </ContextMenuTrigger>
                 <ContextMenuContent className="w-48">
+                  <ContextMenuItem
+                    onClick={() => {
+                      setShareItemTarget({
+                        path: folder.path,
+                        name: folder.name,
+                        type: "folder",
+                      });
+                    }}
+                  >
+                    <Share2 size={14} />
+                    <span>Share</span>
+                  </ContextMenuItem>
                   <ContextMenuItem onClick={() => handleFolderLock(folder)}>
                     {folder.isLocked ? (
                       <>
@@ -1029,6 +1050,11 @@ export default function Directories({
                             <Lock size={14} />
                           </span>
                         )}
+                        {file.isShared && (
+                          <span className="file-share-badge text-blue-500 mr-1" title="Shared file">
+                            <Share2 size={13} />
+                          </span>
+                        )}
                         <a
                           href={file.url}
                           onClick={(event) => {
@@ -1146,6 +1172,21 @@ export default function Directories({
                 }}
               >
                 <Download size={15} /> Download
+              </button>
+              <button
+                type="button"
+                className="file-dropdown-item"
+                onClick={() => {
+                  const targetFile = fileActionMenu.file;
+                  setFileActionMenu(null);
+                  setShareItemTarget({
+                    path: targetFile.path,
+                    name: targetFile.name,
+                    type: "file",
+                  });
+                }}
+              >
+                <Share2 size={15} /> Share
               </button>
               <button
                 type="button"
@@ -1519,6 +1560,15 @@ export default function Directories({
           type={moveFeedback.type}
           message={moveFeedback.message}
           onClose={() => setMoveFeedback(null)}
+        />
+      )}
+      {shareItemTarget && (
+        <ShareModal
+          open={Boolean(shareItemTarget)}
+          onClose={() => setShareItemTarget(null)}
+          item={shareItemTarget}
+          currentUser={currentUser}
+          onShareUpdated={() => loadFiles(currentFolder, page, search)}
         />
       )}
     </section>

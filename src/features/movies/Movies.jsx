@@ -32,7 +32,11 @@ export default function Movies({
 
   if (!visible) return null;
 
-  const canDelete = currentUser?.role === 'administrator' || true;
+  const isAdmin = currentUser?.role === 'administrator';
+  const canDeleteFolder = (folder) =>
+    isAdmin || (currentUser && folder.uploader?.id === currentUser.id);
+  const canDeleteMovie = (movie) =>
+    isAdmin || (currentUser && movie.uploader?.id === currentUser.id);
 
   return (
     <section className="movies-feature" aria-label="Movies Collection">
@@ -150,7 +154,7 @@ export default function Movies({
                         )}
                       </div>
                     </div>
-                    {canDelete && (
+                    {canDeleteFolder(folder) && (
                       <button
                         type="button"
                         className="movies-folder-delete-btn"
@@ -185,7 +189,7 @@ export default function Movies({
                     movie={movie}
                     onPlay={handlePlay}
                     onDelete={(m) => setDeleteTarget(m)}
-                    canDelete={canDelete}
+                    canDelete={canDeleteMovie(movie)}
                   />
                 ))}
               </div>

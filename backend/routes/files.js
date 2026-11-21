@@ -797,7 +797,8 @@ router.post('/folders', (req, res) => {
         return res.status(404).json({ message: 'Parent folder not found.' });
     }
 
-    if (parent && !checkItemAccess(req.user, parent, 'folder')) {
+    const isMoviesArea = parent === 'Movies' || parent.startsWith('Movies/');
+    if (parent && !isMoviesArea && !checkItemAccess(req.user, parent, 'folder')) {
         return res.status(403).json({ message: 'You do not have permission to create a folder inside this folder.' });
     }
 
@@ -935,7 +936,8 @@ router.post('/', (req, res) => {
         }
 
         const folder = req.body.folder || '';
-        if (folder && !checkItemAccess(req.user, folder, 'folder')) {
+        const isMoviesArea = folder === 'Movies' || folder.startsWith('Movies/');
+        if (folder && !isMoviesArea && !checkItemAccess(req.user, folder, 'folder')) {
             cleanupStaging(req);
             return res.status(403).json({ message: 'You do not have permission to upload files to this folder.' });
         }
@@ -1113,7 +1115,8 @@ router.post('/download-folder-zip', (req, res) => {
         return res.status(404).json({ message: 'Folder not found or invalid path.' });
     }
 
-    if (!checkItemAccess(req.user, folderPath, 'folder')) {
+    const isMoviesArea = folderPath === 'Movies' || folderPath.startsWith('Movies/');
+    if (!isMoviesArea && !checkItemAccess(req.user, folderPath, 'folder')) {
         return res.status(403).json({ message: 'You do not have permission to download this folder.' });
     }
 
@@ -1342,7 +1345,8 @@ router.post('/move', (req, res) => {
             return res.status(403).json({ message: `You do not have permission to move "${path.basename(relPath)}".` });
         }
     }
-    if (destFolder && !checkItemAccess(req.user, destFolder, 'folder')) {
+    const isDestMovies = destFolder === 'Movies' || destFolder.startsWith('Movies/');
+    if (destFolder && !isDestMovies && !checkItemAccess(req.user, destFolder, 'folder')) {
         return res.status(403).json({ message: 'You do not have permission to move files to this destination folder.' });
     }
 

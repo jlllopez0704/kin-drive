@@ -10,6 +10,7 @@ import {
   Info,
   Lock,
   MoreVertical,
+  Pencil,
   Play,
   RefreshCw,
   Share2,
@@ -137,6 +138,9 @@ export default function Directories({
   const [downloadingZip, setDownloadingZip] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [fileDetails, setFileDetails] = useState(null);
+  const [renameTarget, setRenameTarget] = useState(null);
+  const [renameName, setRenameName] = useState('');
+  const [renaming, setRenaming] = useState(false);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [uploadDragActive, setUploadDragActive] = useState(false);
   const [uploadConflictAction, setUploadConflictAction] = useState("skip");
@@ -770,6 +774,41 @@ export default function Directories({
           </div>
         </Modal>
       )}
+      {renameTarget && (
+        <Modal open onClose={() => !renaming && setRenameTarget(null)} className="delete-confirmation-modal" labelledBy="rename-file-title">
+          <form onSubmit={async (event) => {
+            event.preventDefault();
+            const nextName = renameTarget.type === 'folder' ? renameName.trim() : `${renameName.trim()}${renameTarget.extension}`;
+            if (!renameName.trim() || nextName === renameTarget.name) return;
+            setRenaming(true);
+            try {
+              if (renameTarget.type === 'folder') {
+                const result = await directoriesApi.renameFolder(renameTarget.path, nextName);
+                if (currentFolder === renameTarget.path || currentFolder.startsWith(`${renameTarget.path}/`)) {
+                  setCurrentFolder(result.folder.path + currentFolder.slice(renameTarget.path.length));
+                }
+              } else {
+                await directoriesApi.renameFile(renameTarget.path, nextName);
+              }
+              await loadFiles(currentFolder, page, search);
+              setRenameTarget(null);
+              toast({ title: 'File renamed', description: nextName });
+            } catch (error) {
+              toast({ title: 'Rename failed', description: error.message || 'Could not rename file.', variant: 'destructive' });
+            } finally { setRenaming(false); }
+          }}>
+            <h2 id="rename-file-title">Rename {renameTarget.type === 'folder' ? 'folder' : 'file'}</h2>
+            <p>Rename “{renameTarget.name}”.{renameTarget.type !== 'folder' && ` Its file extension will stay ${renameTarget.extension || 'unchanged'}.`}</p>
+            <label className="block my-4">File name
+              <Input autoFocus value={renameName} onChange={(event) => setRenameName(event.target.value)} />
+            </label>
+            <div className="modal-actions">
+              <Button type="button" className="secondary-button" disabled={renaming} onClick={() => setRenameTarget(null)}>Cancel</Button>
+              <Button type="submit" disabled={renaming || !renameName.trim()}>{renaming ? 'Renaming…' : 'Rename'}</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
       <Button type="button" onClick={() => setUploadModalOpen(true)}><Upload size={16} /> Upload files</Button>
       <Modal open={uploadModalOpen} onClose={() => !uploading && setUploadModalOpen(false)} className="movie-upload-modal" labelledBy="storage-upload-title">
         <h2 id="storage-upload-title">Upload Files</h2>
@@ -916,6 +955,13 @@ export default function Directories({
                     <FolderInput size={14} />
                     <span>Open folder</span>
                   </ContextMenuItem>
+              <ContextMenuItem onClick={() => {
+                setRenameName(folder.name);
+                setRenameTarget({ ...folder, type: 'folder', extension: '' });
+              }}>
+                <Pencil size={14} />
+                <span>Rename folder</span>
+              </ContextMenuItem>
                   <ContextMenuItem
                     onClick={() => handleDownloadFolderAsZip(folder)}
                     disabled={downloadingFolderZip === folder.path}
@@ -1099,6 +1145,15 @@ export default function Directories({
               style={{ left: fileActionMenu.x, top: fileActionMenu.y }}
               onContextMenu={(event) => event.preventDefault()}
             >
+              <button type="button" className="file-dropdown-item" onClick={() => {
+                const target = fileActionMenu.file;
+                setFileActionMenu(null);
+                const extension = target.name.includes('.') ? target.name.slice(target.name.lastIndexOf('.')) : '';
+                setRenameName(extension ? target.name.slice(0, -extension.length) : target.name);
+                setRenameTarget({ ...target, extension });
+              }}>
+                <Pencil size={15} /> Rename
+              </button>
               {isVideoFile(fileActionMenu.file) && (
                 <button
                   type="button"

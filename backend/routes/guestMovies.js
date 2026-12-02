@@ -93,38 +93,56 @@ router.get('/', requireGuest, (req, res) => {
     }
 
     try {
+        const folder = typeof req.query.folder === 'string' ? req.query.folder : 'Movies';
+        const normalizedFolder = path.posix.normalize(folder);
+        if (normalizedFolder !== 'Movies' && !normalizedFolder.startsWith('Movies/')) {
+            return res.status(400).json({ message: 'Invalid movie folder.' });
+        }
+        const requestedDir = path.resolve(storageDir, normalizedFolder);
+        if (requestedDir !== moviesDir && !requestedDir.startsWith(`${moviesDir}${path.sep}`)) {
+            return res.status(400).json({ message: 'Invalid movie folder.' });
+        }
         const movies = [];
+        const folders = [];
+        const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
 
-        function scanDir(dir, prefix = 'Movies') {
+        if (!fs.existsSync(requestedDir) || !fs.statSync(requestedDir).isDirectory()) {
+            return res.json({ movies: [], folders: [], total: 0 });
+        }
+
+        function scanDir(dir, prefix = normalizedFolder, recursive = false) {
             const entries = fs.readdirSync(dir, { withFileTypes: true });
             for (const entry of entries) {
                 if (entry.name.startsWith('.')) continue;
                 const fullPath = path.join(dir, entry.name);
                 const relPath = `${prefix}/${entry.name}`;
                 if (entry.isDirectory()) {
-                    scanDir(fullPath, relPath);
+                    if (!recursive) folders.push({ name: entry.name, path: relPath });
+                    else scanDir(fullPath, relPath, true);
                 } else if (entry.isFile()) {
                     const ext = path.extname(entry.name).toLowerCase();
                     if (VIDEO_EXTENSIONS.has(ext)) {
                         const stats = fs.statSync(fullPath);
-                        movies.push({
+                        const movie = {
                             name: entry.name,
                             path: relPath,
                             size: stats.size,
                             updated_at: stats.mtime.toISOString(),
                             type: ext.slice(1).toUpperCase(),
-                        });
+                        };
+                        if (!search || movie.name.toLowerCase().includes(search)) movies.push(movie);
                     }
                 }
             }
         }
-        scanDir(moviesDir);
+        scanDir(requestedDir, normalizedFolder);
 
         // Sort recent first
         movies.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
 
         res.json({
             movies,
+            folders,
             total: movies.length,
         });
     } catch (err) {

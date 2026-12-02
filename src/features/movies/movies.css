@@ -921,6 +921,19 @@
   flex: 1;
 }
 
+/* Keep shared folder UI readable on the cinema background regardless of app theme. */
+.guest-cinema-root .movies-breadcrumb-current { color: #f1f5f9; }
+.guest-cinema-root .movies-breadcrumb-link { color: #93c5fd; }
+.guest-cinema-root .movies-breadcrumb-link:hover { color: #bfdbfe; }
+.guest-cinema-root .movies-breadcrumb-separator { color: #94a3b8; }
+.guest-cinema-root .movies-section-title { color: #e2e8f0; }
+.guest-cinema-root .movies-empty h3 { color: #f1f5f9; }
+.guest-cinema-root .movies-empty p { color: #cbd5e1; }
+.guest-cinema-root .movies-folder-card { background: #151e2e; border-color: rgba(255,255,255,.12); }
+.guest-cinema-root .movies-folder-card:hover { background: #1e293b; border-color: #60a5fa; }
+.guest-cinema-root .movies-folder-name { color: #f1f5f9; }
+.guest-cinema-root .movies-no-direct-files { color: #cbd5e1; }
+
 .guest-cinema-header-bar {
   display: flex;
   align-items: center;

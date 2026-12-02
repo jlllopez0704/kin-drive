@@ -194,7 +194,7 @@ router.put('/:id/account/reset-password', requireAdmin, (req, res) => {
     }
 
     try {
-        const passwordHash = hashPassword('lopez1234');
+        const passwordHash = hashPassword('KinDrive1234!');
         db.prepare('UPDATE users SET password_hash = ?, auth_version = auth_version + 1 WHERE id = ?').run(passwordHash, member.user_id);
         db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
             .run(Date.now(), member.user_id);

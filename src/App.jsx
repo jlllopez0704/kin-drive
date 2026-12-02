@@ -46,6 +46,7 @@ function isVideoFile(file) {
 function MainApp() {
   const { token, user: currentUser, ready: authReady, login, logout, setUser } = useAuth()
   const [loginForm, setLoginForm] = useState({ username: '', password: '' })
+  const [rememberMe, setRememberMe] = useState(false)
   const [showLoginPassword, setShowLoginPassword] = useState(false)
   const [loginLoading, setLoginLoading] = useState(false)
   const [loginError, setLoginError] = useState('')
@@ -151,7 +152,7 @@ function MainApp() {
     setFilesLoading(true)
 
     try {
-      await login(loginForm)
+      await login({ ...loginForm, rememberMe })
       setLoginForm({ username: '', password: '' })
     } catch (err) {
       setLoginError(err.message)
@@ -512,7 +513,7 @@ function MainApp() {
     setError('')
     try {
       await familiesApi.resetPassword(accountMember.id)
-      setUserSuccessMessage('Password reset to lopez1234.')
+      setUserSuccessMessage('Password reset to KinDrive1234!')
     } catch (err) {
       setError(err.message || 'Failed to reset password.')
     } finally {
@@ -621,6 +622,11 @@ function MainApp() {
                     {showLoginPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
                 </span>
+              </label>
+
+              <label className="remember-me-option">
+                <input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />
+                <span>Remember me</span>
               </label>
 
               <Button type="submit" disabled={loginLoading} className="login-submit-btn">

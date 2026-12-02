@@ -17,6 +17,11 @@ db.pragma('busy_timeout = 5000');
 const schema = fs.readFileSync(path.join(__dirname, '..', 'schema.sql'), 'utf8');
 db.exec(schema);
 
+const refreshTokenColumns = db.prepare('PRAGMA table_info(refresh_tokens)').all().map((column) => column.name);
+if (!refreshTokenColumns.includes('remember_me')) {
+    db.exec('ALTER TABLE refresh_tokens ADD COLUMN remember_me INTEGER NOT NULL DEFAULT 1');
+}
+
 function columns(table) {
     return db.prepare(`PRAGMA table_info(${table})`).all().map((column) => column.name);
 }

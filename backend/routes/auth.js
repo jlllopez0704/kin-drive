@@ -20,18 +20,18 @@ const publicUser = (user) => {
     };
 };
 
-function createSession(user) {
+function createSession(user, rememberMe = true) {
     db.prepare('DELETE FROM refresh_tokens WHERE revoked_at IS NOT NULL OR expires_at <= ?').run(Date.now());
     const id = crypto.randomUUID();
     const refreshToken = createOpaqueToken();
     const expiresAt = Date.now() + REFRESH_TTL_SECONDS * 1000;
-    db.prepare('INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)')
-        .run(id, user.id, hashToken(refreshToken), expiresAt);
+    db.prepare('INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at, remember_me) VALUES (?, ?, ?, ?, ?)')
+        .run(id, user.id, hashToken(refreshToken), expiresAt, rememberMe ? 1 : 0);
     return { id, refreshToken, accessToken: signAccessToken(user, id) };
 }
 
 router.post('/login', (req, res) => {
-    const { username, password } = req.body;
+    const { username, password, rememberMe } = req.body;
     if (!username || !password) return res.status(400).json({ message: 'Username and password are required.' });
     const user = db.prepare(`
         SELECT u.*, fm.first_name, fm.last_name
@@ -43,8 +43,9 @@ router.post('/login', (req, res) => {
     const now = Date.now();
     db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(now, user.id);
     user.last_login_at = now;
-    const session = createSession(user);
-    setRefreshCookie(res, session.refreshToken);
+    const shouldRemember = rememberMe === true;
+    const session = createSession(user, shouldRemember);
+    setRefreshCookie(res, session.refreshToken, shouldRemember);
     res.json({ accessToken: session.accessToken, expiresIn: 900, user: publicUser(user) });
 });
 
@@ -53,7 +54,7 @@ router.post('/refresh', (req, res) => {
     if (!token) return res.status(401).json({ message: 'Refresh token is required.' });
     const now = Date.now();
     const session = db.prepare(`
-        SELECT rt.id AS session_id, u.id, u.username, u.name, u.role, u.auth_version, u.last_login_at,
+        SELECT rt.id AS session_id, rt.remember_me, u.id, u.username, u.name, u.role, u.auth_version, u.last_login_at,
                fm.first_name, fm.last_name
         FROM refresh_tokens rt
         JOIN users u ON u.id = rt.user_id
@@ -75,7 +76,7 @@ router.post('/refresh', (req, res) => {
     const nextExpiry = now + REFRESH_TTL_SECONDS * 1000;
     db.prepare('UPDATE refresh_tokens SET token_hash = ?, expires_at = ? WHERE id = ?')
         .run(hashToken(nextRefresh), nextExpiry, session.session_id);
-    setRefreshCookie(res, nextRefresh);
+    setRefreshCookie(res, nextRefresh, Boolean(session.remember_me));
     res.json({ accessToken: signAccessToken(session, session.session_id), expiresIn: 900, user: publicUser(session) });
 });
 

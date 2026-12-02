@@ -552,6 +552,22 @@ footer {
   color: #334155;
 }
 
+.login-form .remember-me-option {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.login-form .remember-me-option input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #2563eb;
+}
+
 .login-form input {
   height: 48px;
   width: 100%;

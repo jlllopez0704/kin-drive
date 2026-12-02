@@ -18,6 +18,8 @@ export default function GuestMoviesPage() {
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState('');
   const [movies, setMovies] = useState([]);
+  const [folders, setFolders] = useState([]);
+  const [currentFolder, setCurrentFolder] = useState('Movies');
   const [search, setSearch] = useState('');
   const [activePlayerMovie, setActivePlayerMovie] = useState(null);
 
@@ -27,7 +29,7 @@ export default function GuestMoviesPage() {
 
     let isMounted = true;
 
-    fetch('/api/guest/movies', {
+    fetch(`/api/guest/movies?folder=${encodeURIComponent(currentFolder)}&search=${encodeURIComponent(search)}`, {
       headers: { 'x-guest-token': token },
     })
       .then((res) => {
@@ -37,6 +39,7 @@ export default function GuestMoviesPage() {
       .then((data) => {
         if (isMounted) {
           setMovies(data.movies || []);
+          setFolders(data.folders || []);
           setAuthorized(true);
         }
       })
@@ -54,7 +57,7 @@ export default function GuestMoviesPage() {
     return () => {
       isMounted = false;
     };
-  }, [token]);
+  }, [token, currentFolder, search]);
 
   // Handle code submission (1 input field)
   const handleVerify = async (e) => {
@@ -83,12 +86,13 @@ export default function GuestMoviesPage() {
 
       // Fetch movies with new token
       setLoading(true);
-      const moviesRes = await fetch('/api/guest/movies', {
+      const moviesRes = await fetch(`/api/guest/movies?folder=${encodeURIComponent(currentFolder)}&search=${encodeURIComponent(search)}`, {
         headers: { 'x-guest-token': data.token },
       });
       const moviesData = await moviesRes.json().catch(() => ({}));
       if (moviesRes.ok) {
         setMovies(moviesData.movies || []);
+        setFolders(moviesData.folders || []);
       }
     } catch (err) {
       setError(err.message || 'Incorrect guest access code.');
@@ -103,6 +107,8 @@ export default function GuestMoviesPage() {
     setToken('');
     setAuthorized(false);
     setMovies([]);
+    setFolders([]);
+    setCurrentFolder('Movies');
     setSearch('');
     setError('');
   };
@@ -132,14 +138,11 @@ export default function GuestMoviesPage() {
     }
   };
 
-  const filteredMovies = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return movies;
-    return movies.filter((m) =>
-      m.name.toLowerCase().includes(q) ||
-      formatMovieTitle(m.name).toLowerCase().includes(q)
-    );
-  }, [movies, search]);
+  const filteredMovies = useMemo(() => movies, [movies]);
+
+  const openFolder = (folder) => {
+    setCurrentFolder(folder);
+  };
 
   // View 1: Locked Code Entry Page
   if (!authorized) {
@@ -243,7 +246,7 @@ export default function GuestMoviesPage() {
                 type="text"
                 placeholder="Search movies…"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => setSearch(e.target.value)}
                 className="guest-search-input"
                 aria-label="Search movies"
               />
@@ -268,7 +271,15 @@ export default function GuestMoviesPage() {
       <main className="guest-cinema-content">
         <div className="guest-cinema-header-bar">
           <div className="guest-header-meta">
-            <h2>Shared Movies</h2>
+            <nav className="movies-breadcrumbs" aria-label="Guest movie folder navigation">
+              {currentFolder === 'Movies' ? <span className="movies-breadcrumb-current"><Film size={16} /> Movies</span> : <>
+                <button type="button" className="movies-breadcrumb-link" onClick={() => openFolder('Movies')}><Film size={15} /> Movies</button>
+                {currentFolder.slice('Movies/'.length).split('/').map((segment, idx, arr) => {
+                  const target = `Movies/${arr.slice(0, idx + 1).join('/')}`;
+                  return <span key={target} className="movies-breadcrumb-item"><span className="movies-breadcrumb-separator">/</span>{idx === arr.length - 1 ? <span className="movies-breadcrumb-current">{segment}</span> : <button type="button" className="movies-breadcrumb-link" onClick={() => openFolder(target)}>{segment}</button>}</span>;
+                })}
+              </>}
+            </nav>
             <span className="guest-count-pill">
               {movies.length} {movies.length === 1 ? 'movie' : 'movies'} available
             </span>
@@ -280,7 +291,7 @@ export default function GuestMoviesPage() {
             <Film className="size-8 animate-pulse text-blue-500" />
             <p>Loading movies from vault…</p>
           </div>
-        ) : filteredMovies.length === 0 ? (
+        ) : folders.length === 0 && filteredMovies.length === 0 ? (
           <div className="movies-empty">
             <div className="movies-empty-icon">🍿</div>
             <h3>{search ? 'No matching movies found' : 'No movies in vault'}</h3>
@@ -291,6 +302,10 @@ export default function GuestMoviesPage() {
             </p>
           </div>
         ) : (
+          <>
+          {folders.length > 0 && <section className="movies-folders-section"><h3 className="movies-section-title">📁 Folders ({folders.length})</h3><div className="movies-folder-grid">{folders.map((folder) => <button key={folder.path} type="button" className="movies-folder-card" onClick={() => openFolder(folder.path)}><span className="movies-folder-icon">📁</span><span className="movies-folder-name">{folder.name}</span></button>)}</div></section>}
+          {filteredMovies.length > 0 && <>
+          {folders.length > 0 && <h3 className="movies-section-title"><Film size={17} /> Movies ({filteredMovies.length})</h3>}
           <div className="movies-grid">
             {filteredMovies.map((movie) => {
               const extension = getMovieExtension(movie.name);
@@ -348,6 +363,8 @@ export default function GuestMoviesPage() {
               );
             })}
           </div>
+          </>}
+          </>
         )}
       </main>
 

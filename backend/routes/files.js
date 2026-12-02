@@ -1277,8 +1277,38 @@ router.get('/item', (req, res) => {
     res.sendFile(filePath);
 });
 
-// PATCH /api/files/item - Update a text file
+// PATCH /api/files/item - Rename a file or update a text file
 router.patch('/item', (req, res) => {
+    if (typeof req.body.name === 'string') {
+        const oldRelPath = req.body.path;
+        const sourceFile = resolveStorageFile(oldRelPath);
+        const name = req.body.name.trim();
+        if (!sourceFile) return res.status(404).json({ message: 'File not found.' });
+        if (!checkItemAccess(req.user, oldRelPath, 'file')) {
+            return res.status(403).json({ message: 'You do not have permission to rename this file.' });
+        }
+        if (!name || name === '.' || name === '..' || /[\\/\0]/.test(name) || name.startsWith('.')) {
+            return res.status(400).json({ message: 'Enter a valid file name.' });
+        }
+        const extension = path.extname(sourceFile);
+        if (path.extname(name) !== extension) {
+            return res.status(400).json({ message: 'The file extension cannot be changed.' });
+        }
+        const destination = path.join(path.dirname(sourceFile), name);
+        if (fs.existsSync(destination)) return res.status(409).json({ message: 'A file with that name already exists.' });
+        const newRelPath = path.posix.join(path.posix.dirname(oldRelPath), name);
+        try {
+            fs.renameSync(sourceFile, destination);
+            const tvSource = `${sourceFile}.tv.mp4`;
+            if (fs.existsSync(tvSource)) fs.renameSync(tvSource, `${destination}.tv.mp4`);
+            for (const table of ['file_ownership', 'file_shares', 'locks']) {
+                db.prepare(`UPDATE ${table} SET path = ? WHERE path = ?`).run(newRelPath, oldRelPath);
+            }
+            return res.json({ message: 'File renamed successfully.', path: newRelPath, name });
+        } catch (err) {
+            return res.status(500).json({ message: `Failed to rename file: ${err.message}` });
+        }
+    }
     const filePath = resolveStorageFile(req.body.path);
     if (!filePath || path.extname(filePath).toLowerCase() !== '.txt') {
         return res.status(400).json({ message: 'Only .txt files can be updated.' });

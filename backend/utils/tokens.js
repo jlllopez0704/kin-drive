@@ -43,9 +43,10 @@ function readCookie(req, name) {
     return null;
 }
 
-function setRefreshCookie(res, token) {
+function setRefreshCookie(res, token, rememberMe = true) {
     const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-    res.setHeader('Set-Cookie', `${REFRESH_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/api/auth; Max-Age=${REFRESH_TTL_SECONDS}${secure}`);
+    const maxAge = rememberMe ? `; Max-Age=${REFRESH_TTL_SECONDS}` : '';
+    res.setHeader('Set-Cookie', `${REFRESH_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/api/auth${maxAge}${secure}`);
 }
 
 function clearRefreshCookie(res) {

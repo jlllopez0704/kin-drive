@@ -13,6 +13,9 @@ export const directoriesApi = {
   updateText(path, content) {
     return apiJson('/api/files/item', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, content }) });
   },
+  renameFile(path, name) {
+    return apiJson('/api/files/item', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path, name }) });
+  },
   renameFolder(folder, name) {
     return apiJson('/api/files/folders', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder, name }) });
   },

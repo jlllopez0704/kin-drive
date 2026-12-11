@@ -66,7 +66,7 @@ router.post('/refresh', (req, res) => {
         return res.status(401).json({ message: 'Refresh token is invalid or expired.' });
     }
 
-    if (isLoginSessionExpired(session.last_login_at, now)) {
+    if (!session.remember_me && isLoginSessionExpired(session.last_login_at, now)) {
         db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE id = ?').run(now, session.session_id);
         clearRefreshCookie(res);
         return res.status(401).json({ message: 'Session expired – login date mismatch.' });

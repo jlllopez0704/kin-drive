@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 
 /**
@@ -59,12 +60,26 @@ export default function Settings({
   onApplyBackground,
   onResetBackground,
   defaultBackground,
+  homeTitle = "Lopez Family",
+  homeDescription = "A private space to keep your people close and your family’s memories within reach.",
+  defaultHomeTitle = "Lopez Family",
+  defaultHomeDescription = "A private space to keep your people close and your family’s memories within reach.",
+  onSaveHomeCaption,
+  onResetHomeCaption,
 }) {
   const fileInputRef = useRef(null);
   const [stagedBackground, setStagedBackground] = useState(null);
   const [processing, setProcessing] = useState(false);
+  const [draftTitle, setDraftTitle] = useState(homeTitle);
+  const [draftDescription, setDraftDescription] = useState(homeDescription);
 
   if (!visible) return null;
+
+  const isCaptionDirty =
+    draftTitle.trim() !== homeTitle.trim() ||
+    draftDescription.trim() !== homeDescription.trim();
+  const isCaptionCustomized =
+    homeTitle !== defaultHomeTitle || homeDescription !== defaultHomeDescription;
 
   const currentDisplayImage = stagedBackground || customBackground || defaultBackground;
 
@@ -107,6 +122,9 @@ export default function Settings({
     try {
       onApplyBackground(stagedBackground);
       setStagedBackground(null);
+      if (isCaptionDirty && onSaveHomeCaption) {
+        onSaveHomeCaption({ title: draftTitle, description: draftDescription });
+      }
       toast.add({
         type: "success",
         title: "Wallpaper updated",
@@ -132,6 +150,33 @@ export default function Settings({
       type: "info",
       title: "Wallpaper reset",
       description: "Default KinDrive family wallpaper has been restored.",
+    });
+  };
+
+  const handleSaveCaption = (e) => {
+    e.preventDefault();
+    if (!onSaveHomeCaption) return;
+    const nextTitle = draftTitle.trim() || defaultHomeTitle;
+    const nextDescription = draftDescription.trim() || defaultHomeDescription;
+    onSaveHomeCaption({ title: nextTitle, description: nextDescription });
+    setDraftTitle(nextTitle);
+    setDraftDescription(nextDescription);
+    toast.add({
+      type: "success",
+      title: "Home caption updated",
+      description: "Your home page title and description have been saved.",
+    });
+  };
+
+  const handleResetCaption = () => {
+    if (!onResetHomeCaption) return;
+    onResetHomeCaption();
+    setDraftTitle(defaultHomeTitle);
+    setDraftDescription(defaultHomeDescription);
+    toast.add({
+      type: "info",
+      title: "Home caption reset",
+      description: "Default home page title and description have been restored.",
     });
   };
 
@@ -251,7 +296,8 @@ export default function Settings({
                   )}
                 </div>
                 <div className="wallpaper-preview-hero-text">
-                  <span>Lopez Family</span>
+                  <span>{draftTitle.trim() || defaultHomeTitle}</span>
+                  <p>{draftDescription.trim() || defaultHomeDescription}</p>
                 </div>
               </div>
             </div>
@@ -308,6 +354,56 @@ export default function Settings({
                 </div>
               )}
             </div>
+
+            <form className="wallpaper-caption-fields" onSubmit={handleSaveCaption}>
+              <div className="wallpaper-caption-field">
+                <label htmlFor="home-caption-title" className="wallpaper-caption-label">
+                  Home Page Title
+                </label>
+                <Input
+                  id="home-caption-title"
+                  type="text"
+                  maxLength={60}
+                  value={draftTitle}
+                  onChange={(e) => setDraftTitle(e.target.value)}
+                  placeholder={defaultHomeTitle}
+                />
+              </div>
+
+              <div className="wallpaper-caption-field">
+                <label htmlFor="home-caption-description" className="wallpaper-caption-label">
+                  Home Page Description
+                </label>
+                <textarea
+                  id="home-caption-description"
+                  className="wallpaper-caption-textarea"
+                  rows={2}
+                  maxLength={200}
+                  value={draftDescription}
+                  onChange={(e) => setDraftDescription(e.target.value)}
+                  placeholder={defaultHomeDescription}
+                />
+              </div>
+
+              <div className="flex items-center gap-3 flex-wrap">
+                <Button
+                  type="submit"
+                  disabled={!isCaptionDirty}
+                  className="flex items-center gap-2"
+                >
+                  <Check size={16} /> Save Caption
+                </Button>
+                {isCaptionCustomized && (
+                  <Button
+                    type="button"
+                    className="secondary-button flex items-center gap-1.5 text-muted-foreground"
+                    onClick={handleResetCaption}
+                  >
+                    <RotateCcw size={15} /> Reset Caption
+                  </Button>
+                )}
+              </div>
+            </form>
           </div>
         </div>
       </div>

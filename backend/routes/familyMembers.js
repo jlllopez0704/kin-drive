@@ -193,12 +193,17 @@ router.put('/:id/account/reset-password', requireAdmin, (req, res) => {
         return res.status(404).json({ message: 'Linked user account not found.' });
     }
 
+    const configuredResetPassword = (process.env.RESET_PASSWORD || process.env.reset_password || '').trim();
+    if (!configuredResetPassword) {
+        return res.status(500).json({ message: 'RESET_PASSWORD is not configured on the server.' });
+    }
+
     try {
-        const passwordHash = hashPassword('KinDrive1234!');
+        const passwordHash = hashPassword(configuredResetPassword);
         db.prepare('UPDATE users SET password_hash = ?, auth_version = auth_version + 1 WHERE id = ?').run(passwordHash, member.user_id);
         db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
             .run(Date.now(), member.user_id);
-        res.json({ message: 'Password reset successfully.' });
+        res.json({ message: 'Password reset successfully.', resetPassword: configuredResetPassword });
     } catch (err) {
         res.status(500).json({ message: `Failed to reset password: ${err.message}` });
     }

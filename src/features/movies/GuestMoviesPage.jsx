@@ -8,11 +8,13 @@ import homepageImage from '@/assets/homepage.jpg.jpg';
 import './movies.css';
 
 const GUEST_STORAGE_KEY = 'kindrive_guest_token';
+const CUSTOM_BACKGROUND_KEY = 'kindrive_custom_background';
 
 export default function GuestMoviesPage() {
   const [accessCode, setAccessCode] = useState('');
   const [showCode, setShowCode] = useState(false);
   const [token, setToken] = useState(() => sessionStorage.getItem(GUEST_STORAGE_KEY) || '');
+  const [customBackground, setCustomBackground] = useState(() => localStorage.getItem(CUSTOM_BACKGROUND_KEY) || null);
   const [authorized, setAuthorized] = useState(false);
   const [loading, setLoading] = useState(() => Boolean(sessionStorage.getItem(GUEST_STORAGE_KEY)));
   const [verifying, setVerifying] = useState(false);
@@ -22,6 +24,16 @@ export default function GuestMoviesPage() {
   const [currentFolder, setCurrentFolder] = useState('Movies');
   const [search, setSearch] = useState('');
   const [activePlayerMovie, setActivePlayerMovie] = useState(null);
+
+  useEffect(() => {
+    const syncBackground = (e) => {
+      if (e.key === CUSTOM_BACKGROUND_KEY || e.key === null) {
+        setCustomBackground(localStorage.getItem(CUSTOM_BACKGROUND_KEY) || null);
+      }
+    };
+    window.addEventListener('storage', syncBackground);
+    return () => window.removeEventListener('storage', syncBackground);
+  }, []);
 
   // Check existing token on mount
   useEffect(() => {
@@ -144,13 +156,15 @@ export default function GuestMoviesPage() {
     setCurrentFolder(folder);
   };
 
+  const activeBackground = customBackground || homepageImage;
+
   // View 1: Locked Code Entry Page
   if (!authorized) {
     return (
       <main className="guest-portal-root">
         <div
           className="guest-portal-backdrop"
-          style={{ backgroundImage: `linear-gradient(rgba(15, 23, 42, 0.5), rgba(15, 23, 42, 0.5)), url(${homepageImage})` }}
+          style={{ backgroundImage: `linear-gradient(rgba(15, 23, 42, 0.5), rgba(15, 23, 42, 0.5)), url(${activeBackground})` }}
           aria-hidden="true"
         />
         <div className="guest-lock-card">
@@ -220,7 +234,12 @@ export default function GuestMoviesPage() {
 
   // View 2: Unlocked Guest Cinema Theater
   return (
-    <div className="guest-cinema-root">
+    <div
+      className="guest-cinema-root"
+      style={{
+        backgroundImage: `linear-gradient(rgba(11, 17, 32, 0.88), rgba(11, 17, 32, 0.94)), url(${activeBackground})`,
+      }}
+    >
       {/* Top Navbar */}
       <header className="guest-cinema-topbar">
         <div className="guest-cinema-topbar-inner">

@@ -232,6 +232,7 @@ function Toaster({
 const createToastManager = ToastPrimitive.createToastManager
 const useToastManager = ToastPrimitive.useToastManager
 
+/* eslint-disable react-refresh/only-export-components */
 export {
   Toaster,
   Toast,

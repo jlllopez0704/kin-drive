@@ -22,7 +22,4 @@ export default defineConfig({
       },
     },
   },
-  preview: {
-    allowedHosts: ['lopez-server.zorse-rigel.ts.net'],
-  },
 })

@@ -24,7 +24,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          cd /home/jlllopez/kin-drive
+          cd "${{ vars.APP_DIR || github.workspace }}"
 
           echo "Capturing current commit..."
           PREV_COMMIT=$(git rev-parse HEAD)

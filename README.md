@@ -51,7 +51,7 @@
 - Secure login with PBKDF2-hashed passwords (100 000 iterations, SHA-512).
 - Short-lived JWT access tokens (15 min) signed with HMAC-SHA256.
 - Rotating opaque refresh tokens stored in HttpOnly, `SameSite=Lax` cookies (7-day lifetime, path-scoped).
-- Session invalidation on password change and calendar-day rollover enforcement.
+- Session invalidation on password change, with 7-day persistence when **Remember me** is checked (otherwise calendar-day rollover enforcement).
 - Production mode enforces the `Secure` cookie flag and requires a configured `AUTH_ACCESS_TOKEN_SECRET`.
 
 ### 👨‍👩‍👧 Family & Account Administration

@@ -1,9 +1,3 @@
-remote-homenest:
-	sshfs jlllopez@SERVER_IP:/home/jlllopez/homenest ~/remote-homenest
-
-unmount-home:
-	fusermount3 -u ~/remote-homenest
-
 .PHONY: backend frontend dev
 
 backend:

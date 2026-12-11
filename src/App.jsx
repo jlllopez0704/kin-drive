@@ -44,6 +44,10 @@ function isVideoFile(file) {
 }
 
 const REMEMBERED_USERNAME_KEY = 'kindrive_remembered_username'
+const HOME_TITLE_KEY = 'kindrive_home_title'
+const HOME_DESCRIPTION_KEY = 'kindrive_home_description'
+const DEFAULT_HOME_TITLE = 'Lopez Family'
+const DEFAULT_HOME_DESCRIPTION = 'A private space to keep your people close and your family’s memories within reach.'
 
 function MainApp() {
   const { token, user: currentUser, ready: authReady, login, logout, setUser } = useAuth()
@@ -77,6 +81,8 @@ function MainApp() {
 
   const [theme, setTheme] = useState(() => localStorage.getItem('kindrive_theme') || 'system')
   const [customBackground, setCustomBackground] = useState(() => localStorage.getItem('kindrive_custom_background') || null)
+  const [homeTitle, setHomeTitle] = useState(() => localStorage.getItem(HOME_TITLE_KEY) || DEFAULT_HOME_TITLE)
+  const [homeDescription, setHomeDescription] = useState(() => localStorage.getItem(HOME_DESCRIPTION_KEY) || DEFAULT_HOME_DESCRIPTION)
 
   useEffect(() => {
     const applyTheme = (currentTheme) => {
@@ -124,6 +130,30 @@ function MainApp() {
   const handleResetBackground = () => {
     setCustomBackground(null)
     localStorage.removeItem('kindrive_custom_background')
+  }
+
+  const handleSaveHomeCaption = ({ title, description }) => {
+    const nextTitle = (title ?? '').trim() || DEFAULT_HOME_TITLE
+    const nextDescription = (description ?? '').trim() || DEFAULT_HOME_DESCRIPTION
+    setHomeTitle(nextTitle)
+    setHomeDescription(nextDescription)
+    if (nextTitle === DEFAULT_HOME_TITLE) {
+      localStorage.removeItem(HOME_TITLE_KEY)
+    } else {
+      localStorage.setItem(HOME_TITLE_KEY, nextTitle)
+    }
+    if (nextDescription === DEFAULT_HOME_DESCRIPTION) {
+      localStorage.removeItem(HOME_DESCRIPTION_KEY)
+    } else {
+      localStorage.setItem(HOME_DESCRIPTION_KEY, nextDescription)
+    }
+  }
+
+  const handleResetHomeCaption = () => {
+    setHomeTitle(DEFAULT_HOME_TITLE)
+    setHomeDescription(DEFAULT_HOME_DESCRIPTION)
+    localStorage.removeItem(HOME_TITLE_KEY)
+    localStorage.removeItem(HOME_DESCRIPTION_KEY)
   }
 
   useEffect(() => {
@@ -526,8 +556,12 @@ function MainApp() {
     setAccountSaving(true)
     setError('')
     try {
-      await familiesApi.resetPassword(accountMember.id)
-      setUserSuccessMessage('Password reset to KinDrive1234!')
+      const result = await familiesApi.resetPassword(accountMember.id)
+      setUserSuccessMessage(
+        result?.resetPassword
+          ? `Password reset to ${result.resetPassword}`
+          : (result?.message || 'Password reset successfully.')
+      )
     } catch (err) {
       setError(err.message || 'Failed to reset password.')
     } finally {
@@ -696,11 +730,11 @@ function MainApp() {
       {error && <div className="error-message">{error}</div>}
       {userSuccessMessage && <div className="success-message">{userSuccessMessage}</div>}
 
-      {activeTab === 'home' && <section className="homepage" aria-label="Lopez Family home">
+      {activeTab === 'home' && <section className="homepage" aria-label={`${homeTitle} home`}>
         <div className="home-hero-copy">
           <span className="home-kicker">YOUR FAMILY, IN ONE PLACE</span>
-          <h1>Lopez Family</h1>
-          <p className="home-intro">A private space to keep your people close and your family’s memories within reach.</p>
+          <h1>{homeTitle}</h1>
+          <p className="home-intro">{homeDescription}</p>
           <div className="home-feature-grid">
             <article className="home-feature"><span>📁</span><div><h2>Shared storage</h2><p>Keep family files and important documents together.</p></div></article>
             <article className="home-feature"><span>🎬</span><div><h2>Family movies</h2><p>Save and revisit the videos that bring everyone together.</p></div></article>
@@ -767,6 +801,12 @@ function MainApp() {
         onApplyBackground={handleApplyBackground}
         onResetBackground={handleResetBackground}
         defaultBackground={homepageImage}
+        homeTitle={homeTitle}
+        homeDescription={homeDescription}
+        defaultHomeTitle={DEFAULT_HOME_TITLE}
+        defaultHomeDescription={DEFAULT_HOME_DESCRIPTION}
+        onSaveHomeCaption={handleSaveHomeCaption}
+        onResetHomeCaption={handleResetHomeCaption}
       />
       {/* Storage UI is encapsulated in Directories. */}
     </AppLayout>

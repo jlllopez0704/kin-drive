@@ -786,7 +786,11 @@
 /* Unlocked Cinema Layout */
 .guest-cinema-root {
   min-height: 100vh;
-  background: #0b1120;
+  background-color: #0b1120;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
   color: #f8fafc;
   display: flex;
   flex-direction: column;

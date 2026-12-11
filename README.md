@@ -6,6 +6,21 @@
 
 ---
 
+## 📸 Screenshots
+
+| Home Page | File Storage |
+|---|---|
+| ![Home Page](docs/screenshots/Home-page.png) | ![File Storage](docs/screenshots/Storage.png) |
+
+| Guest Movies Cinema | Family Member & Account Management |
+|---|---|
+| ![Guest Movies](docs/screenshots/guests-movies.png) | ![Family Members](docs/screenshots/family-member-account.png) |
+
+### Settings
+![Settings](docs/screenshots/settings.png)
+
+---
+
 ## ✨ Features
 
 ### 🗂 File & Folder Management
@@ -33,7 +48,7 @@
 ### 🎬 Movie Streaming
 - Dedicated **Movies** section backed by a `Movies/` subfolder in storage.
 - Organize movies into subfolders; browse and stream directly in the browser.
-- Optional **guest access** protected by a shared access code — share with extended family without giving them a user account.
+- Optional **guest access** (`/guest/movies`) protected by a shared access code — share with extended family without giving them a user account, with dynamic background synchronization from Settings.
 - Large video files (>500 MB) are automatically queued for `ffmpeg` optimization in the background (`+faststart` for smooth streaming).
 
 ### 🖼 Previews & Gallery
@@ -51,12 +66,17 @@
 - Secure login with PBKDF2-hashed passwords (100 000 iterations, SHA-512).
 - Short-lived JWT access tokens (15 min) signed with HMAC-SHA256.
 - Rotating opaque refresh tokens stored in HttpOnly, `SameSite=Lax` cookies (7-day lifetime, path-scoped).
-- Session invalidation on password change, with 7-day persistence when **Remember me** is checked (otherwise calendar-day rollover enforcement).
+- Session invalidation on password change, with 7-day persistence when **Remember me** is checked (otherwise calendar-day rollover enforcement) and remembered username + browser password autofill on the login form.
 - Production mode enforces the `Secure` cookie flag and requires a configured `AUTH_ACCESS_TOKEN_SECRET`.
 
 ### 👨‍👩‍👧 Family & Account Administration
 - Administrator dashboard to add, edit, and remove family member profiles (name, relationship, birthday, contact).
-- Create and delete user accounts with role assignment (`standard` / `administrator`).
+- Create, update, reset passwords (configured via `RESET_PASSWORD`), and delete user accounts with role assignment (`standard` / `administrator`).
+
+### 🎨 Personalization & Settings
+- Theme preferences (**Light**, **Dark**, or **System**) persisted in `localStorage`.
+- Custom background wallpaper upload with client-side optimization, live preview, and reset to default.
+- Customizable **Home Page Title** and **Home Page Description** captions with live wallpaper preview and `localStorage` persistence.
 
 ### ⚙️ Performance & Configuration
 - Zero-timeout streaming for multi-gigabyte file uploads and downloads.
@@ -112,6 +132,9 @@ ADMIN_PASSWORD=replace-with-a-unique-password-at-least-12-characters
 # Secret for signing JWT access tokens (required in production, min 32 bytes)
 AUTH_ACCESS_TOKEN_SECRET=replace-with-a-long-random-secret
 
+# Password assigned when an administrator resets a user's password
+RESET_PASSWORD=replace-with-a-unique-password-at-least-12-characters
+
 # Optional: guest movie access code
 GUEST_MOVIE_ACCESS_CODE=replace-with-a-long-random-code
 
@@ -161,6 +184,7 @@ All backend configuration goes in `backend/.env`.
 | `ADMIN_NAME` | Display name for the initial administrator | `Administrator` |
 | `ADMIN_PASSWORD` | Initial administrator password (min 12 characters) | Required to seed an empty database |
 | `AUTH_ACCESS_TOKEN_SECRET` | Secret for signing JWT access tokens (min 32 bytes) | Random per process (dev only — **required in production**) |
+| `RESET_PASSWORD` | Password assigned when an administrator resets a user account | Required for admin password reset |
 | `STORAGE_BASE_DIR` | Root directory for uploaded files and movies | `backend/storage` |
 | `MAX_UPLOAD_FILE_SIZE_BYTES` | Maximum size per uploaded file; `0` for unlimited | `0` (unlimited) |
 | `GUEST_MOVIE_ACCESS_CODE` | Shared code for guest movie access | Guest verification disabled when unset |

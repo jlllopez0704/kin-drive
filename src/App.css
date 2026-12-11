@@ -2813,10 +2813,20 @@ select:focus {
 }
 
 .wallpaper-preview-hero-text span {
+  display: block;
   font-size: 22px;
   font-weight: 700;
   color: #ffffff;
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+
+.wallpaper-preview-hero-text p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.9);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+  max-width: 520px;
 }
 
 .wallpaper-actions-row {
@@ -2825,6 +2835,56 @@ select:focus {
   justify-content: space-between;
   gap: 12px;
   padding-top: 4px;
+}
+
+.wallpaper-caption-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 16px;
+  margin-top: 4px;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.dark .wallpaper-caption-fields {
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+.wallpaper-caption-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wallpaper-caption-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.dark .wallpaper-caption-label {
+  color: #cbd5e1;
+}
+
+.wallpaper-caption-textarea {
+  width: 100%;
+  min-height: 68px;
+  border-radius: 8px;
+  border: 1px solid var(--input, #cbd5e1);
+  background: transparent;
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  color: inherit;
+  resize: vertical;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.wallpaper-caption-textarea:focus-visible {
+  border-color: var(--ring, #64748b);
+  box-shadow: 0 0 0 3px rgba(100, 116, 139, 0.2);
 }
 
 /* =========================================================

@@ -43,10 +43,15 @@ function isVideoFile(file) {
   return ['MP4', 'WEBM', 'OGG', 'MOV', 'M4V', 'AVI'].includes(formatFileType(file))
 }
 
+const REMEMBERED_USERNAME_KEY = 'kindrive_remembered_username'
+
 function MainApp() {
   const { token, user: currentUser, ready: authReady, login, logout, setUser } = useAuth()
-  const [loginForm, setLoginForm] = useState({ username: '', password: '' })
-  const [rememberMe, setRememberMe] = useState(false)
+  const [loginForm, setLoginForm] = useState(() => ({
+    username: localStorage.getItem(REMEMBERED_USERNAME_KEY) || '',
+    password: '',
+  }))
+  const [rememberMe, setRememberMe] = useState(() => Boolean(localStorage.getItem(REMEMBERED_USERNAME_KEY)))
   const [showLoginPassword, setShowLoginPassword] = useState(false)
   const [loginLoading, setLoginLoading] = useState(false)
   const [loginError, setLoginError] = useState('')
@@ -152,8 +157,17 @@ function MainApp() {
     setFilesLoading(true)
 
     try {
+      const trimmedUsername = loginForm.username.trim()
       await login({ ...loginForm, rememberMe })
-      setLoginForm({ username: '', password: '' })
+      if (rememberMe && trimmedUsername) {
+        localStorage.setItem(REMEMBERED_USERNAME_KEY, trimmedUsername)
+      } else {
+        localStorage.removeItem(REMEMBERED_USERNAME_KEY)
+      }
+      setLoginForm({
+        username: rememberMe ? trimmedUsername : '',
+        password: '',
+      })
     } catch (err) {
       setLoginError(err.message)
     } finally {
@@ -594,6 +608,8 @@ function MainApp() {
                 Username
                 <Input
                   type="text"
+                  name="username"
+                  autoComplete="username"
                   value={loginForm.username}
                   onChange={(e) => setLoginForm((prev) => ({ ...prev, username: e.target.value }))}
                   required
@@ -607,6 +623,8 @@ function MainApp() {
                 <span className="password-input-wrapper">
                   <Input
                     type={showLoginPassword ? 'text' : 'password'}
+                    name="password"
+                    autoComplete="current-password"
                     value={loginForm.password}
                     onChange={(e) => setLoginForm((prev) => ({ ...prev, password: e.target.value }))}
                     required
@@ -625,7 +643,17 @@ function MainApp() {
               </label>
 
               <label className="remember-me-option">
-                <input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => {
+                    const checked = e.target.checked
+                    setRememberMe(checked)
+                    if (!checked) {
+                      localStorage.removeItem(REMEMBERED_USERNAME_KEY)
+                    }
+                  }}
+                />
                 <span>Remember me</span>
               </label>
 

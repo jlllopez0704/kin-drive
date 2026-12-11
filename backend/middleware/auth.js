@@ -16,14 +16,14 @@ function authMiddleware(req, res, next) {
         WHERE u.id = ?
     `).get(claims.sub);
     const session = db.prepare(`
-        SELECT id FROM refresh_tokens
+        SELECT id, remember_me FROM refresh_tokens
         WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?
     `).get(claims.sid, claims.sub, Date.now());
     if (!user || !session || claims.ver !== (user.auth_version || 0)) {
         return res.status(401).json({ message: 'Access session is no longer valid.' });
     }
 
-    if (isLoginSessionExpired(user.last_login_at)) {
+    if (!session.remember_me && isLoginSessionExpired(user.last_login_at)) {
         db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE id = ?').run(Date.now(), claims.sid);
         return res.status(401).json({ message: 'Session expired – login date mismatch.' });
     }
